@@ -1,0 +1,18 @@
+# Compiled output
+target/
+*.class
+*.war
+
+# Log files
+*.log
+
+# Python cache & tests
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS and Temp files
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak
