@@ -1,0 +1,403 @@
+/* =====================================================
+   SHOPDUCK ADMIN - STATISTICS ENHANCED STYLES
+   ===================================================== */
+
+/* Toolbar & Header */
+.stats-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.stats-btn-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #ffffff;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.stats-btn-tool:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    transform: translateY(-1px);
+}
+
+.stats-btn-primary {
+    background: var(--yellow-deep, #d97706);
+    color: #ffffff;
+    border-color: var(--yellow-deep, #d97706);
+}
+
+.stats-btn-primary:hover {
+    background: #b45309;
+    border-color: #b45309;
+    color: #ffffff;
+}
+
+/* Secondary KPI Grid */
+.stats-secondary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
+    margin-bottom: 24px;
+}
+
+.stats-mini-card {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: all 0.25s ease;
+}
+
+.stats-mini-card:hover {
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    transform: translateY(-2px);
+    border-color: #cbd5e1;
+}
+
+.stats-mini-info h4 {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin: 0 0 6px 0;
+}
+
+.stats-mini-info .stats-mini-val {
+    font-family: var(--font-mono, monospace);
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0 0 4px 0;
+}
+
+.stats-mini-info p {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin: 0;
+}
+
+.stats-mini-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+}
+
+/* Growth badge colors */
+.statistics-growth.negative {
+    color: #ef4444;
+}
+
+.statistics-growth.neutral {
+    color: #64748b;
+}
+
+/* Chart Canvas wrapper */
+.chart-container-rel {
+    position: relative;
+    width: 100%;
+    min-height: 290px;
+}
+
+.chart-doughnut-wrap {
+    position: relative;
+    max-width: 260px;
+    margin: 0 auto 16px;
+}
+
+.doughnut-center-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+}
+
+.doughnut-center-text span {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: block;
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+.doughnut-center-text strong {
+    font-size: 20px;
+    font-family: var(--font-mono);
+    color: var(--text);
+}
+
+/* Custom Status Pills */
+.status-legend-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+.status-legend-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border-radius: 8px;
+    font-size: 12.5px;
+}
+
+.status-legend-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.status-legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.status-legend-val {
+    font-weight: 700;
+    font-family: var(--font-mono);
+}
+
+/* Top Products Table */
+.stats-table-wrapper {
+    overflow-x: auto;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.stats-table th {
+    text-align: left;
+    padding: 12px 16px;
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    border-bottom: 2px solid var(--border);
+    background: #f8fafc;
+}
+
+.stats-table td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+
+.stats-table tr:last-child td {
+    border-bottom: none;
+}
+
+.stats-table tr:hover td {
+    background: #f8fafc;
+}
+
+.product-cell-flex {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.product-thumb-img {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    object-fit: cover;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+}
+
+.product-cell-meta strong {
+    display: block;
+    font-size: 13.5px;
+    color: var(--text);
+    margin-bottom: 2px;
+}
+
+.product-cell-meta span {
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.rank-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.rank-badge.rank-1 {
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+
+.rank-badge.rank-2 {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.rank-badge.rank-3 {
+    background: #ffedd5;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
+}
+
+.rank-badge.rank-other {
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.contrib-bar-wrap {
+    width: 100px;
+    height: 6px;
+    background: #e2e8f0;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 4px;
+}
+
+.contrib-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #f59e0b, #d97706);
+    border-radius: 4px;
+}
+
+/* Category Progress Rows */
+.category-stat-row {
+    margin-bottom: 16px;
+}
+
+.category-stat-row:last-child {
+    margin-bottom: 0;
+}
+
+.category-stat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 13px;
+}
+
+.category-stat-header strong {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.category-stat-header span {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-muted);
+}
+
+.category-stat-bar {
+    height: 8px;
+    background: #f1f5f9;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.category-stat-bar > div {
+    height: 100%;
+    border-radius: 6px;
+    transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Payment Badges */
+.badge-pay {
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.badge-pay.vietqr { background: #e0e7ff; color: #4338ca; }
+.badge-pay.momo { background: #fce7f3; color: #be185d; }
+.badge-pay.cod { background: #ccfbf1; color: #0f766e; }
+
+/* Status Badges */
+.badge-status {
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.badge-status.completed { background: #dcfce7; color: #15803d; }
+.badge-status.shipping { background: #dbeafe; color: #1d4ed8; }
+.badge-status.pending { background: #fef3c7; color: #b45309; }
+.badge-status.cancelled { background: #fee2e2; color: #b91c1c; }
+
+/* Print styles */
+@media print {
+    .admin-sidebar, .admin-header, .statistics-filter, .stats-btn-tool, .sidebar-toggle {
+        display: none !important;
+    }
+    .admin-main, .admin-content {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+    }
+    .statistics-overview, .stats-secondary-grid, .statistics-chart-grid, .statistics-bottom-grid {
+        grid-template-columns: 1fr 1fr !important;
+        page-break-inside: avoid;
+    }
+}
+
+/* Responsive adjustments */
+@media (max-width: 1100px) {
+    .stats-secondary-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    .stats-secondary-grid {
+        grid-template-columns: 1fr;
+    }
+    .status-legend-grid {
+        grid-template-columns: 1fr;
+    }
+}
+

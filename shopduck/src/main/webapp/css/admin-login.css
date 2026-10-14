@@ -1,0 +1,503 @@
+/* ==========================================
+   ADMIN LOGIN — Reuses auth.css style
+   ShopDuck Admin 2026
+========================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap');
+
+:root {
+    --auth-primary: #0f172a;
+    --auth-primary-dark: #0a0f1d;
+    --auth-primary-light: #1e293b;
+    --auth-accent: #d97706;
+    --auth-accent-gold: #f59e0b;
+    --auth-accent-glow: #fbbf24;
+    --auth-accent-soft: #fffbeb;
+    --auth-accent-border: #fde68a;
+    --auth-accent-gradient: linear-gradient(135deg, #d97706 0%, #f59e0b 50%, #fbbf24 100%);
+    --auth-gold-text-gradient: linear-gradient(135deg, #ffffff 20%, #fef08a 60%, #f59e0b 100%);
+    --auth-text-dark: #0f172a;
+    --auth-text-body: #334155;
+    --auth-text-muted: #64748b;
+    --auth-text-subtle: #94a3b8;
+    --auth-border: #e2e8f0;
+    --auth-border-hover: #cbd5e1;
+    --auth-surface: #ffffff;
+    --auth-bg-canvas: #fcfdfd;
+    --auth-radius-sm: 8px;
+    --auth-radius-md: 14px;
+    --auth-radius-lg: 20px;
+    --auth-shadow-soft: 0 10px 30px -5px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(226, 232, 240, 0.6);
+    --auth-shadow-btn: 0 10px 25px -5px rgba(217, 119, 6, 0.35);
+}
+
+* {
+    margin: 0; padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--auth-text-body);
+    background: var(--auth-bg-canvas);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================
+   LAYOUT
+========================================== */
+
+.auth-page {
+    min-height: 100vh;
+    display: flex;
+    overflow-x: hidden;
+}
+
+/* ==========================================
+   LEFT — Photo + Overlay (same as customer)
+========================================== */
+
+.auth-left {
+    width: 50%;
+    min-height: 100vh;
+    position: relative;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(15, 23, 42, 0.90) 0%,
+            rgba(20, 18, 15, 0.65) 50%,
+            rgba(217, 119, 6, 0.40) 100%
+        ),
+        url("../images/banner/login-banner.jpg");
+    background-size: cover;
+    background-position: center top;
+    background-repeat: no-repeat;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    padding: 60px 70px;
+    overflow: hidden;
+}
+
+.auth-overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 20% 80%, rgba(245, 158, 11, 0.25) 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* Brand */
+.auth-brand {
+    position: absolute;
+    top: 45px;
+    left: 60px;
+    z-index: 3;
+}
+
+.auth-brand-link {
+    text-decoration: none;
+    color: #ffffff;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.brand-yellow { color: var(--auth-accent-glow); font-weight: 900; }
+
+.brand-badge-pill {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-left: 6px;
+    text-transform: uppercase;
+}
+
+/* Left content */
+.auth-left-content {
+    position: relative;
+    z-index: 3;
+    max-width: 580px;
+    width: 100%;
+}
+
+.auth-badge-glow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(245, 158, 11, 0.18);
+    color: #fde68a;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    backdrop-filter: blur(8px);
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 30px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.2);
+}
+
+.auth-left-content h1 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 54px;
+    line-height: 1.12;
+    font-weight: 800;
+    margin-bottom: 22px;
+    color: #ffffff;
+    letter-spacing: -0.5px;
+}
+
+.text-glow-gold {
+    background: var(--auth-gold-text-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    display: inline-block;
+}
+
+.auth-left-content > p {
+    font-size: 16px;
+    line-height: 1.7;
+    color: rgba(255, 255, 255, 0.85);
+    max-width: 480px;
+    margin-bottom: 36px;
+}
+
+/* Feature cards */
+.auth-left-features {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 460px;
+}
+
+.auth-feature-card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(12px);
+    border-radius: 14px;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: all 0.25s ease;
+}
+
+.auth-feature-card:hover {
+    background: rgba(255, 255, 255, 0.14);
+    transform: translateX(4px);
+    border-color: rgba(245, 158, 11, 0.5);
+}
+
+.feature-card-icon {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(217, 119, 6, 0.4), rgba(245, 158, 11, 0.7));
+    color: #ffffff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+}
+
+.feature-card-info strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffffff;
+    margin-bottom: 2px;
+}
+
+.feature-card-info span {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.75);
+}
+
+/* ==========================================
+   RIGHT — Form area
+========================================== */
+
+.auth-right {
+    width: 50%;
+    min-height: 100vh;
+    background:
+        radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 0% 100%, rgba(15, 23, 42, 0.04) 0%, transparent 40%),
+        #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 50px 40px;
+    position: relative;
+}
+
+.login-container {
+    width: 100%;
+    max-width: 480px;
+    padding: 10px;
+}
+
+/* Mobile logo */
+.mobile-logo {
+    display: none;
+    text-align: center;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    margin-bottom: 30px;
+    color: var(--auth-primary);
+}
+.mobile-logo span { color: var(--auth-accent-gold); }
+
+/* Heading */
+.login-heading { margin-bottom: 30px; }
+
+.auth-welcome-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--auth-accent-soft);
+    color: var(--auth-accent);
+    border: 1px solid var(--auth-accent-border);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 4px 12px;
+    border-radius: 20px;
+    margin-bottom: 12px;
+}
+
+.login-heading h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 34px;
+    font-weight: 800;
+    color: var(--auth-text-dark);
+    margin-bottom: 8px;
+    letter-spacing: -0.5px;
+}
+
+.login-heading span {
+    color: var(--auth-text-muted);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Error box */
+.admin-error-box {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #dc2626;
+    font-size: 13.5px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+}
+
+/* Form groups */
+.form-group { margin-bottom: 20px; }
+
+.form-group label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--auth-text-dark);
+    margin-bottom: 7px;
+}
+
+/* Input wrapper */
+.input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.input-wrapper > i:first-child {
+    position: absolute;
+    left: 16px;
+    color: var(--auth-accent);
+    font-size: 18px;
+    pointer-events: none;
+    transition: color 0.2s;
+    z-index: 2;
+}
+
+.input-wrapper input {
+    width: 100%;
+    height: 52px;
+    border: 1.5px solid var(--auth-border);
+    outline: none;
+    padding: 0 46px 0 48px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--auth-text-dark);
+    background: #f8fafc;
+    border-radius: var(--auth-radius-md);
+    font-family: inherit;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.input-wrapper input::placeholder {
+    color: var(--auth-text-subtle);
+    font-weight: 500;
+}
+
+.input-wrapper input:focus {
+    background: #ffffff;
+    border-color: var(--auth-accent-gold);
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.15);
+}
+
+/* Password toggle */
+.password-toggle {
+    position: absolute;
+    right: 14px;
+    border: none;
+    background: transparent;
+    color: var(--auth-text-muted);
+    font-size: 18px;
+    cursor: pointer;
+    padding: 4px;
+    display: flex; align-items: center; justify-content: center;
+    transition: color 0.2s;
+    z-index: 2;
+}
+
+.password-toggle:hover { color: var(--auth-accent); }
+
+/* Options */
+.login-options {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 25px;
+    font-size: 13.5px;
+}
+
+.remember-me {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    color: var(--auth-text-body);
+    font-weight: 600;
+}
+
+.remember-me input {
+    width: 17px; height: 17px;
+    accent-color: var(--auth-accent);
+    cursor: pointer;
+}
+
+/* Login button — dark navy like customer */
+.login-button {
+    width: 100%;
+    height: 52px;
+    border: 1.5px solid rgba(245, 158, 11, 0.35);
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0f172a 100%);
+    color: #ffffff;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: var(--auth-radius-md);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.2);
+    position: relative;
+    overflow: hidden;
+}
+
+.login-button::before {
+    content: "";
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+    transition: left 0.5s ease;
+}
+
+.login-button:hover::before { left: 100%; }
+
+.login-button:hover {
+    background: var(--auth-accent-gradient);
+    border-color: var(--auth-accent-gold);
+    color: #ffffff;
+    transform: translateY(-2px);
+    box-shadow: var(--auth-shadow-btn);
+}
+
+.login-button i {
+    transition: transform 0.2s ease;
+    font-size: 16px;
+    color: var(--auth-accent-gold);
+}
+
+.login-button:hover i {
+    transform: translateX(4px);
+    color: #ffffff;
+}
+
+/* Back home */
+.back-home-container {
+    text-align: center;
+    margin-top: 25px;
+}
+
+.back-home-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--auth-text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+
+.back-home-link:hover {
+    color: var(--auth-accent);
+    transform: translateX(-3px);
+}
+
+/* ==========================================
+   RESPONSIVE
+========================================== */
+
+@media (max-width: 1024px) {
+    .auth-left { padding: 40px; }
+    .auth-brand { top: 30px; left: 40px; }
+    .auth-left-content h1 { font-size: 42px; }
+    .auth-right { padding: 30px; }
+}
+
+@media (max-width: 860px) {
+    .auth-left { display: none; }
+    .auth-right { width: 100%; padding: 40px 24px; }
+    .mobile-logo { display: block; }
+    .login-container { max-width: 440px; }
+}
+
+@media (max-width: 480px) {
+    .login-heading h2 { font-size: 28px; }
+}
