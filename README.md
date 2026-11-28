@@ -59,9 +59,6 @@ Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao
    ```sql
    CREATE DATABASE shopduck CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
-2. Import file CSDL:
-   - [shopduck/database/shopduck.sql](file:///d:/ShopDuck/shopduck/database/shopduck.sql)
-   - [shopduck/database/migration_colors.sql](file:///d:/ShopDuck/shopduck/database/migration_colors.sql)
 
 ### 3. Cấu hình kết nối:
 Chỉnh sửa thông tin kết nối DB tại [shopduck/src/main/java/com/shopduck/config/DBConnection.java](file:///d:/ShopDuck/shopduck/src/main/java/com/shopduck/config/DBConnection.java):
