@@ -82,11 +82,4 @@ Sau đó copy file `target/ShopDuck.war` vào thư mục `webapps/` của Tomcat
 
 ---
 
-## 🔑 Tài Khoản Mặc Định
 
-| Vai trò | Tên đăng nhập | Mật khẩu |
-| :--- | :--- | :--- |
-| Quản trị viên (Admin) | `admin` | `123456` |
-| Nhân viên kho (Warehouse) | `nhanvienkho` | `123456` |
-| Nhân viên bán hàng (Sales) | `nhanvienbanhang` | `123456` |
-| Khách hàng mẫu (Customer) | `user1` | `12345678` |
