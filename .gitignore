@@ -1,0 +1,3 @@
+**/target/
+*.war
+shopduck/src/main/resources/mail.properties

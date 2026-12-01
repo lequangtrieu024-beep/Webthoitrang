@@ -1,14 +1,18 @@
 package com.shopduck.controller;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.shopduck.config.BankConfig;
 import com.shopduck.dao.BankAccountDAO;
 import com.shopduck.model.BankAccount;
+import com.shopduck.service.BankService;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
 import java.util.List;
@@ -52,6 +56,28 @@ public class AdminBankAccountsServlet extends HttpServlet {
 
         request.setCharacterEncoding("UTF-8");
         String action = request.getParameter("action");
+
+        if ("test-sepay".equalsIgnoreCase(action)) {
+            response.setContentType("application/json;charset=UTF-8");
+            HttpSession session = request.getSession(false);
+            String role = session != null ? (String) session.getAttribute("adminRole") : null;
+            if (session == null || session.getAttribute("adminId") == null
+                    || (role != null && !role.isBlank() && !"admin".equalsIgnoreCase(role))) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                JsonObject denied = new JsonObject();
+                denied.addProperty("success", false);
+                denied.addProperty("message", "Không có quyền thực hiện thao tác này.");
+                response.getWriter().print(new Gson().toJson(denied));
+                return;
+            }
+            String token = request.getParameter("token");
+            if (token == null || token.trim().isEmpty()) {
+                token = BankConfig.SEPAY_API_TOKEN;
+            }
+            JsonObject testResult = BankService.testSepayConnection(token);
+            response.getWriter().print(new Gson().toJson(testResult));
+            return;
+        }
 
         if ("add".equalsIgnoreCase(action) || "save".equalsIgnoreCase(action)) {
             String bankCode = request.getParameter("bankCode");

@@ -4,10 +4,13 @@ import com.shopduck.model.Order;
 import com.shopduck.model.OrderDetail;
 import com.shopduck.config.DBConnection;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +30,17 @@ public class OrderDAO {
                 "ALTER TABLE orders ADD COLUMN coupon_code VARCHAR(50) NULL",
                 "ALTER TABLE orders ADD COLUMN discount_amount DECIMAL(12,2) DEFAULT 0",
                 "ALTER TABLE order_details ADD COLUMN size VARCHAR(20) DEFAULT 'M'",
-                "ALTER TABLE order_details ADD COLUMN color VARCHAR(50) DEFAULT 'Mặc định'"
+                "ALTER TABLE order_details ADD COLUMN color VARCHAR(50) DEFAULT 'Mặc định'",
+                """
+                CREATE TABLE IF NOT EXISTS used_bank_transactions (
+                    tx_id VARCHAR(128) NOT NULL PRIMARY KEY,
+                    order_code VARCHAR(50) NOT NULL,
+                    amount DECIMAL(14,2) NOT NULL,
+                    gateway VARCHAR(30) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    KEY idx_used_tx_order_code (order_code)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
         };
         try (Connection conn = DBConnection.getConnection(); Statement stmt = conn.createStatement()) {
             for (String sql : cols) {
@@ -851,6 +864,182 @@ public class OrderDAO {
                 }
             }
             return updated;
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    public enum PaymentConfirmStatus {
+        CONFIRMED_NEW,
+        ALREADY_PROCESSED,
+        ORDER_ALREADY_PAID,
+        ORDER_NOT_FOUND,
+        AMOUNT_MISMATCH,
+        TX_ALREADY_USED,
+        INVALID_ORDER_STATUS,
+        ERROR
+    }
+
+    public static class PaymentConfirmOutcome {
+        public final PaymentConfirmStatus status;
+        public final BigDecimal orderTotal;
+
+        public PaymentConfirmOutcome(PaymentConfirmStatus status, BigDecimal orderTotal) {
+            this.status = status;
+            this.orderTotal = orderTotal;
+        }
+
+        public boolean isPaid() {
+            return status == PaymentConfirmStatus.CONFIRMED_NEW
+                    || status == PaymentConfirmStatus.ALREADY_PROCESSED
+                    || status == PaymentConfirmStatus.ORDER_ALREADY_PAID;
+        }
+
+        public boolean isNewlyConfirmed() {
+            return status == PaymentConfirmStatus.CONFIRMED_NEW;
+        }
+    }
+
+    /**
+     * Xác nhận thanh toán chuyển khoản nguyên tử (atomic) và idempotent:
+     * - Khóa dòng đơn hàng (FOR UPDATE)
+     * - So khớp chính xác số tiền đơn hàng với số tiền giao dịch (order.total == tx.amount)
+     * - Đảm bảo mỗi tx_id chỉ được sử dụng tối đa một lần trong bảng used_bank_transactions
+     */
+    public PaymentConfirmOutcome confirmOrderPaymentAtomic(String orderCode, String txId, BigDecimal txAmount, String gateway) {
+        if (orderCode == null || orderCode.isBlank()
+                || txId == null || txId.isBlank()
+                || txAmount == null || txAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return new PaymentConfirmOutcome(PaymentConfirmStatus.ERROR, null);
+        }
+
+        String normalizedCode = orderCode.trim().toUpperCase();
+        String normalizedTxId = txId.trim();
+        String normalizedGateway = (gateway != null && !gateway.isBlank()) ? gateway.trim().toUpperCase() : "BANK";
+
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            int orderId;
+            BigDecimal dbTotal;
+            String currentStatus;
+
+            String lockOrderSql = "SELECT id, total_amount, status FROM orders WHERE code = ? FOR UPDATE";
+            try (PreparedStatement psOrder = conn.prepareStatement(lockOrderSql)) {
+                psOrder.setString(1, normalizedCode);
+                try (ResultSet rs = psOrder.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return new PaymentConfirmOutcome(PaymentConfirmStatus.ORDER_NOT_FOUND, null);
+                    }
+                    orderId = rs.getInt("id");
+                    dbTotal = rs.getBigDecimal("total_amount");
+                    currentStatus = rs.getString("status");
+                }
+            }
+
+            if (dbTotal == null) {
+                conn.rollback();
+                return new PaymentConfirmOutcome(PaymentConfirmStatus.ERROR, null);
+            }
+
+            BigDecimal expectedVnd = dbTotal.setScale(0, RoundingMode.HALF_UP);
+            BigDecimal actualVnd = txAmount.setScale(0, RoundingMode.HALF_UP);
+            if (expectedVnd.compareTo(BigDecimal.ZERO) <= 0 || actualVnd.compareTo(expectedVnd) != 0) {
+                conn.rollback();
+                return new PaymentConfirmOutcome(PaymentConfirmStatus.AMOUNT_MISMATCH, dbTotal);
+            }
+
+            String checkTxSql = "SELECT order_code FROM used_bank_transactions WHERE tx_id = ?";
+            try (PreparedStatement psCheckTx = conn.prepareStatement(checkTxSql)) {
+                psCheckTx.setString(1, normalizedTxId);
+                try (ResultSet rsTx = psCheckTx.executeQuery()) {
+                    if (rsTx.next()) {
+                        String usedForOrder = rsTx.getString("order_code");
+                        conn.rollback();
+                        if (usedForOrder != null && usedForOrder.equalsIgnoreCase(normalizedCode)) {
+                            return new PaymentConfirmOutcome(PaymentConfirmStatus.ALREADY_PROCESSED, dbTotal);
+                        }
+                        return new PaymentConfirmOutcome(PaymentConfirmStatus.TX_ALREADY_USED, dbTotal);
+                    }
+                }
+            }
+
+            String normalizedStatus = currentStatus != null ? currentStatus.trim().toLowerCase() : "pending";
+            if ("processing".equals(normalizedStatus)
+                    || "shipping".equals(normalizedStatus)
+                    || "delivered".equals(normalizedStatus)
+                    || "completed".equals(normalizedStatus)) {
+                conn.rollback();
+                return new PaymentConfirmOutcome(PaymentConfirmStatus.ORDER_ALREADY_PAID, dbTotal);
+            }
+
+            if (!"pending".equals(normalizedStatus)) {
+                conn.rollback();
+                return new PaymentConfirmOutcome(PaymentConfirmStatus.INVALID_ORDER_STATUS, dbTotal);
+            }
+
+            String insertTxSql = "INSERT INTO used_bank_transactions (tx_id, order_code, amount, gateway) VALUES (?, ?, ?, ?)";
+            try (PreparedStatement psInsertTx = conn.prepareStatement(insertTxSql)) {
+                psInsertTx.setString(1, normalizedTxId);
+                psInsertTx.setString(2, normalizedCode);
+                psInsertTx.setBigDecimal(3, txAmount);
+                psInsertTx.setString(4, normalizedGateway);
+                psInsertTx.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException dupEx) {
+                conn.rollback();
+                return new PaymentConfirmOutcome(PaymentConfirmStatus.TX_ALREADY_USED, dbTotal);
+            }
+
+            String updateOrderSql = "UPDATE orders SET status = 'processing' WHERE id = ? AND status = 'pending'";
+            try (PreparedStatement psUpdate = conn.prepareStatement(updateOrderSql)) {
+                psUpdate.setInt(1, orderId);
+                int updated = psUpdate.executeUpdate();
+                if (updated <= 0) {
+                    conn.rollback();
+                    return new PaymentConfirmOutcome(PaymentConfirmStatus.INVALID_ORDER_STATUS, dbTotal);
+                }
+            }
+
+            conn.commit();
+            return new PaymentConfirmOutcome(PaymentConfirmStatus.CONFIRMED_NEW, dbTotal);
+        } catch (Exception e) {
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+            }
+            e.printStackTrace();
+            return new PaymentConfirmOutcome(PaymentConfirmStatus.ERROR, null);
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException ignored) {
+                }
+            }
+        }
+    }
+
+    public boolean isTransactionUsedForOtherOrder(String txId, String orderCode) {
+        if (txId == null || txId.isBlank()) {
+            return true;
+        }
+        String sql = "SELECT order_code FROM used_bank_transactions WHERE tx_id = ?";
+        try (Connection conn = DBConnection.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, txId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String existingOrder = rs.getString("order_code");
+                    return existingOrder == null || !existingOrder.equalsIgnoreCase(orderCode);
+                }
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

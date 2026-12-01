@@ -1445,15 +1445,16 @@
                                                 </div>
                                             </div>
 
-                                            <!-- Nút xác nhận chuyển khoản xong & Phóng to mã QR -->
+                                            <!-- Nút kiểm tra chuyển khoản & Phóng to mã QR -->
                                             <div style="margin-top: 22px; display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
                                                 <button type="button" id="btnConfirmBankTransfer" class="btn-success-action" onclick="manualConfirmBankTransfer('${order.code}')">
-                                                    <i class="bi bi-check2-circle" style="font-size:17px;"></i> Tôi đã chuyển khoản xong &bull; Xác nhận ngay
+                                                    <i class="bi bi-arrow-repeat" style="font-size:17px;"></i> Tôi đã chuyển khoản xong &bull; Kiểm tra giao dịch
                                                 </button>
                                                 <button type="button" class="btn-qr-zoom-action" onclick="openQrZoomModal('mb')">
                                                     <i class="bi bi-arrows-fullscreen"></i> Phóng to mã QR quét cho dễ
                                                 </button>
                                             </div>
+                                            <div id="bankCheckStatusMsg" style="display:none; margin-top:10px; font-size:13px; color:#b45309; background:#fffbeb; border:1px solid #fde68a; padding:8px 12px; border-radius:8px; text-align:left;"></div>
                                         </div>
 
                                         <!-- VIEW 2: TRẠNG THÁI ĐÃ GHI NHẬN CHUYỂN KHOẢN THÀNH CÔNG (SUCCESS RECEIPT) -->
@@ -1572,7 +1573,7 @@
 
                                             <div style="margin-top: 20px; display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
                                                 <button type="button" id="btnConfirmMoMoTransfer" class="btn-luxury-primary" onclick="manualConfirmBankTransfer('${order.code}')" style="background:#a50064; border-color:#831843; cursor:pointer;">
-                                                    <i class="bi bi-check2-circle"></i> Tôi đã chuyển tiền qua MoMo &bull; Xác nhận ngay
+                                                    <i class="bi bi-arrow-repeat"></i> Tôi đã chuyển tiền qua MoMo &bull; Kiểm tra giao dịch
                                                 </button>
                                                 <button type="button" class="btn-qr-zoom-action" onclick="openQrZoomModal('momo')" style="color:#a50064 !important; border-color:#fbcfe8;">
                                                     <i class="bi bi-arrows-fullscreen"></i> Phóng to mã QR
@@ -1581,6 +1582,7 @@
                                                     <i class="bi bi-phone"></i> Mở App MoMo (Điện thoại)
                                                 </a>
                                             </div>
+                                            <div id="momoCheckStatusMsg" style="display:none; margin-top:10px; font-size:13px; color:#9d174d; background:#fdf2f8; border:1px solid #fbcfe8; padding:8px 12px; border-radius:8px; text-align:left;"></div>
                                         </div>
 
                                         <!-- VIEW 2: TRẠNG THÁI ĐÃ XÁC NHẬN THANH TOÁN MOMO THÀNH CÔNG -->
@@ -2008,8 +2010,9 @@
 
                                     <div style="display:flex; flex-direction:column; gap:8px;">
                                         <button type="button" id="btnModalConfirm" class="btn-modal-confirm" onclick="confirmFromModal()">
-                                            <i class="bi bi-check2-circle" style="font-size:16px;"></i> Tôi đã chuyển khoản xong &bull; Xác nhận ngay
+                                            <i class="bi bi-arrow-repeat" style="font-size:16px;"></i> Tôi đã chuyển khoản xong &bull; Kiểm tra giao dịch
                                         </button>
+                                        <div id="modalCheckStatusMsg" style="display:none; font-size:12.5px; color:#b45309; background:#fffbeb; border:1px solid #fde68a; padding:8px 10px; border-radius:8px; text-align:left;"></div>
                                         <button type="button" class="btn-modal-close" onclick="closeQrZoomModal()" style="text-align:center;">
                                             Đóng cửa sổ
                                         </button>
@@ -2272,38 +2275,6 @@
                             }
                         };
 
-                        window.toggleSepayConfigPanel = function () {
-                            var panel = document.getElementById('sepayConfigPanel');
-                            if (panel) {
-                                panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
-                            }
-                        };
-
-                        window.saveSepayToken = function () {
-                            var input = document.getElementById('sepayTokenInput');
-                            var msg = document.getElementById('sepayTokenMsg');
-                            if (!input || !input.value.trim()) {
-                                alert('Vui lòng nhập API Token từ SePay');
-                                return;
-                            }
-                            fetch('${pageContext.request.contextPath}/api/bank-status', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-                                body: 'action=save-token&token=' + encodeURIComponent(input.value.trim())
-                            })
-                            .then(function (res) { return res.json(); })
-                            .then(function (data) {
-                                if (msg) {
-                                    msg.style.display = 'block';
-                                    msg.style.color = data.success ? '#16a34a' : '#dc2626';
-                                    msg.innerText = data.message || 'Đã lưu cấu hình!';
-                                }
-                            })
-                            .catch(function (err) {
-                                alert('Lỗi lưu token: ' + err);
-                            });
-                        };
-
                         var checkInterval = null;
 
                         function playSuccessChime() {
@@ -2469,59 +2440,57 @@
                             }, 1000);
                         };
 
+                        function resetCheckButtons(statusMsgText) {
+                            var btn = document.getElementById('btnConfirmBankTransfer');
+                            var btnMomo = document.getElementById('btnConfirmMoMoTransfer');
+                            var btnModal = document.getElementById('btnModalConfirm');
+                            if (btn) {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="bi bi-arrow-repeat" style="font-size:17px;"></i> Tôi đã chuyển khoản xong &bull; Kiểm tra giao dịch';
+                            }
+                            if (btnMomo) {
+                                btnMomo.disabled = false;
+                                btnMomo.innerHTML = '<i class="bi bi-arrow-repeat"></i> Tôi đã chuyển tiền qua MoMo &bull; Kiểm tra giao dịch';
+                            }
+                            if (btnModal) {
+                                btnModal.disabled = false;
+                                btnModal.innerHTML = '<i class="bi bi-arrow-repeat" style="font-size:16px;"></i> Tôi đã chuyển khoản xong &bull; Kiểm tra giao dịch';
+                            }
+                            if (statusMsgText) {
+                                ['bankCheckStatusMsg', 'momoCheckStatusMsg', 'modalCheckStatusMsg'].forEach(function (id) {
+                                    var el = document.getElementById(id);
+                                    if (el) {
+                                        el.textContent = statusMsgText;
+                                        el.style.display = 'block';
+                                    }
+                                });
+                            }
+                        }
+
                         window.manualConfirmBankTransfer = function (code) {
                             var btn = document.getElementById('btnConfirmBankTransfer');
                             var btnMomo = document.getElementById('btnConfirmMoMoTransfer');
                             if (btn) {
                                 btn.disabled = true;
-                                btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" style="width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;display:inline-block;animation:radarPulse 0.8s linear infinite;margin-right:6px;"></span> Đang xác nhận thanh toán...';
+                                btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" style="width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;display:inline-block;animation:radarPulse 0.8s linear infinite;margin-right:6px;"></span> Đang kiểm tra giao dịch ngân hàng...';
                             }
                             if (btnMomo) {
                                 btnMomo.disabled = true;
-                                btnMomo.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" style="width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;display:inline-block;animation:radarPulse 0.8s linear infinite;margin-right:6px;"></span> Đang xác nhận...';
+                                btnMomo.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" style="width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;display:inline-block;animation:radarPulse 0.8s linear infinite;margin-right:6px;"></span> Đang kiểm tra giao dịch...';
                             }
 
-                            fetch('${pageContext.request.contextPath}/api/bank-status', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-                                body: 'code=' + encodeURIComponent(code) + '&action=confirm'
-                            })
+                            fetch('${pageContext.request.contextPath}/api/bank-status?code=' + encodeURIComponent(code))
                             .then(function (res) { return res.json(); })
                             .then(function (data) {
-                                if (data && data.success) {
+                                if (data && data.success && data.isPaid) {
                                     window.showBankTransferSuccessUI(data);
                                 } else {
-                                    window.showBankTransferSuccessUI({ success: true, isPaid: true, status: 'processing' });
+                                    resetCheckButtons((data && data.message) ? data.message : 'Hệ thống chưa ghi nhận giao dịch từ ngân hàng. Đơn hàng sẽ tự động cập nhật ngay khi tiền vào tài khoản!');
                                 }
                             })
                             .catch(function (err) {
-                                console.error('Lỗi kiểm tra MB Bank:', err);
-                                window.showBankTransferSuccessUI({ success: true, isPaid: true, status: 'processing' });
-                            });
-                        };
-
-                        window.simulateBankTransfer = function (code) {
-                            var btn = document.getElementById('btnSimulateBankTransfer');
-                            if (btn) {
-                                btn.disabled = true;
-                                btn.innerHTML = 'Đang giả lập...';
-                            }
-                            fetch('${pageContext.request.contextPath}/api/bank-status', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-                                body: 'code=' + encodeURIComponent(code) + '&action=simulate'
-                            })
-                            .then(function (res) { return res.json(); })
-                            .then(function (data) {
-                                if (data && data.success) {
-                                    window.showBankTransferSuccessUI(data);
-                                }
-                            })
-                            .catch(function () {
-                                if (btn) {
-                                    btn.disabled = false;
-                                    btn.innerHTML = '<i class="bi bi-lightning-charge-fill" style="color:#eab308;"></i> Test nhận diện tự động';
-                                }
+                                console.error('Lỗi kiểm tra giao dịch:', err);
+                                resetCheckButtons('Không thể kiểm tra giao dịch lúc này, vui lòng thử lại sau ít giây.');
                             });
                         };
 

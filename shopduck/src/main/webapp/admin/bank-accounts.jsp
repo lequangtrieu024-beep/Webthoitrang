@@ -614,7 +614,7 @@
                             const oldText = btn.innerHTML;
                             btn.innerHTML = '<span style="display:inline-block; animation:spin 1s linear infinite;">⏳</span> Đang kiểm tra SePay...';
 
-                            fetch('${pageContext.request.contextPath}/api/bank-status', {
+                            fetch('${pageContext.request.contextPath}/admin/bank-accounts', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
                                 body: 'action=test-sepay&token=' + encodeURIComponent(token)

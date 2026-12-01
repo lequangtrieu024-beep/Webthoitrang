@@ -21,6 +21,9 @@ public class BankConfig {
 
     public static boolean AUTO_CHECK = true;
 
+    private static String WEBHOOK_SECRET = "";
+    private static boolean DEV_SIMULATE_ENABLED = false;
+
     static {
         loadProperties();
         loadFromDatabase();
@@ -40,6 +43,8 @@ public class BankConfig {
                 CASSO_API_KEY = prop.getProperty("casso.api.key", CASSO_API_KEY);
                 CASSO_API_URL = prop.getProperty("casso.api.url", CASSO_API_URL);
                 AUTO_CHECK = Boolean.parseBoolean(prop.getProperty("bank.auto.check", "true"));
+                WEBHOOK_SECRET = prop.getProperty("bank.webhook.secret", WEBHOOK_SECRET).trim();
+                DEV_SIMULATE_ENABLED = Boolean.parseBoolean(prop.getProperty("bank.dev.simulate", "false"));
             }
         } catch (Exception e) {
             System.err.println("Không thể đọc bank.properties, dùng cấu hình mặc định: " + e.getMessage());
@@ -84,9 +89,19 @@ public class BankConfig {
         return isSepayConfigured() || isCassoConfigured();
     }
 
-    public static synchronized void setSepayApiToken(String token) {
-        if (token != null) {
-            SEPAY_API_TOKEN = token.trim();
+    public static String getWebhookSecret() {
+        String envSecret = System.getenv("SHOPDUCK_BANK_WEBHOOK_SECRET");
+        if (envSecret != null && !envSecret.isBlank()) {
+            return envSecret.trim();
         }
+        return WEBHOOK_SECRET != null ? WEBHOOK_SECRET.trim() : "";
+    }
+
+    public static boolean isDevSimulateEnabled() {
+        String envDev = System.getenv("SHOPDUCK_BANK_DEV_SIMULATE");
+        if (envDev != null && !envDev.isBlank()) {
+            return "true".equalsIgnoreCase(envDev.trim());
+        }
+        return DEV_SIMULATE_ENABLED;
     }
 }

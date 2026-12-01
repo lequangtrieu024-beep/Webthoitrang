@@ -93,6 +93,7 @@ CREATE TABLE `customers` (
   `phone` varchar(20) DEFAULT NULL,
   `password` varchar(255) NOT NULL,
   `address` varchar(500) DEFAULT NULL,
+  `wallet_balance` decimal(14,2) NOT NULL DEFAULT 0.00,
   `status` varchar(20) NOT NULL DEFAULT 'active',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -406,6 +407,34 @@ CREATE TABLE IF NOT EXISTS `product_reviews` (
   KEY `order_id` (`order_id`),
   CONSTRAINT `fk_reviews_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_reviews_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `used_bank_transactions` (
+  `tx_id` varchar(128) NOT NULL,
+  `order_code` varchar(50) NOT NULL,
+  `amount` decimal(14,2) NOT NULL,
+  `gateway` varchar(30) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`tx_id`),
+  KEY `idx_used_tx_order_code` (`order_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `wallet_transactions` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `customer_id` int(11) NOT NULL,
+  `entry_type` varchar(20) NOT NULL,
+  `tx_category` varchar(30) NOT NULL,
+  `amount` decimal(14,2) NOT NULL,
+  `balance_before` decimal(14,2) NOT NULL,
+  `balance_after` decimal(14,2) NOT NULL,
+  `reference_id` varchar(128) NOT NULL,
+  `order_code` varchar(50) DEFAULT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_wallet_tx_ref` (`reference_id`),
+  KEY `idx_wallet_tx_customer` (`customer_id`),
+  KEY `idx_wallet_tx_order` (`order_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 COMMIT;
