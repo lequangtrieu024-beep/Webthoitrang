@@ -29,8 +29,8 @@ public class NotificationService {
                     "Sẵn sàng nhận thông báo chuyển khoản tự động qua VietQR & SePay",
                     "SYSTEM",
                     BigDecimal.ZERO,
-                    "MB Bank",
-                    "40020720059999",
+                    "VietQR",
+                    "",
                     System.currentTimeMillis() - 60000,
                     false);
             NOTIFICATIONS.add(init1);

@@ -1511,7 +1511,14 @@ public class BotService {
                 }
             } catch (Exception ignored) {}
         }
-        return k == null ? "" : k.trim();
+        if (k == null) {
+            return "";
+        }
+        String trimmed = k.trim();
+        if ("your_openai_api_key_here".equalsIgnoreCase(trimmed) || trimmed.startsWith("YOUR_")) {
+            return "";
+        }
+        return trimmed;
     }
 
     private String model() {

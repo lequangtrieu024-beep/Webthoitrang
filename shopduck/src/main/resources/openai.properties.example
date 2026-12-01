@@ -1,0 +1,6 @@
+# ==============================================================
+# CAU HINH OPENAI CHATBOT (MAU - COPY THANH openai.properties)
+# Uu tien doc tu bien moi truong: OPENAI_API_KEY, OPENAI_MODEL
+# ==============================================================
+OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+OPENAI_MODEL=gpt-4o-mini

@@ -1,0 +1,8 @@
+# ==============================================================
+# CAU HINH GOOGLE OAUTH2 (MAU - COPY THANH google.properties)
+# Uu tien doc tu bien moi truong:
+# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI
+# ==============================================================
+google.client.id=YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com
+google.client.secret=YOUR_GOOGLE_CLIENT_SECRET
+google.redirect.uri=http://localhost:8080/ShopDuck/oauth2callback

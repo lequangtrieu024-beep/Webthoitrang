@@ -1,0 +1,15 @@
+# ==============================================================
+# CAU HINH SMTP GUI EMAIL OTP (MAU - COPY THANH mail.properties)
+# Uu tien doc tu bien moi truong:
+# SHOPDUCK_SMTP_HOST, SHOPDUCK_SMTP_PORT, SHOPDUCK_SMTP_USERNAME,
+# SHOPDUCK_SMTP_PASSWORD, SHOPDUCK_SMTP_FROM
+# ==============================================================
+mail.smtp.host=smtp.gmail.com
+mail.smtp.port=587
+mail.smtp.username=YOUR_SMTP_EMAIL@gmail.com
+mail.smtp.password=YOUR_GOOGLE_APP_PASSWORD
+mail.smtp.from=YOUR_SMTP_EMAIL@gmail.com
+mail.smtp.fromName=ShopDuck
+mail.smtp.auth=true
+mail.smtp.starttls=true
+mail.smtp.ssl=false

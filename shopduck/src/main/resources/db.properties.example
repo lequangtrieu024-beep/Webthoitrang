@@ -1,0 +1,14 @@
+# ==============================================================
+# CAU HINH KET NOI MYSQL & HIKARICP POOL (MAU - COPY THANH db.properties)
+# Khuyen nghi dat qua bien moi truong he thong:
+# SHOPDUCK_DB_URL, SHOPDUCK_DB_HOST, SHOPDUCK_DB_PORT, SHOPDUCK_DB_NAME,
+# SHOPDUCK_DB_SSL_MODE, SHOPDUCK_DB_USER, SHOPDUCK_DB_PASSWORD
+# ==============================================================
+db.host=localhost
+db.port=3306
+db.name=shopduck
+db.sslMode=REQUIRED
+db.username=shopduck_app
+db.password=YOUR_DB_PASSWORD
+db.pool.maxSize=10
+db.pool.minIdle=2

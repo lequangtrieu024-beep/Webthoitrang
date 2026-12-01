@@ -1,0 +1,21 @@
+# ==============================================================
+# CAU HINH NGAN HANG & CONG DOI SOAT GIAO DICH (MAU - COPY THANH bank.properties)
+# Uu tien doc tu bien moi truong:
+# SHOPDUCK_BANK_CODE, SHOPDUCK_BANK_NAME, SHOPDUCK_BANK_ACCOUNT_NUMBER,
+# SHOPDUCK_BANK_ACCOUNT_NAME, SHOPDUCK_SEPAY_API_TOKEN, SHOPDUCK_CASSO_API_KEY,
+# SHOPDUCK_BANK_WEBHOOK_SECRET
+# ==============================================================
+bank.code=MB
+bank.name=MB Bank
+bank.account.number=YOUR_BANK_ACCOUNT_NUMBER
+bank.account.name=YOUR_BANK_ACCOUNT_NAME
+
+sepay.api.token=YOUR_SEPAY_API_TOKEN
+sepay.api.url=https://my.sepay.vn/userapi/transactions/list
+
+casso.api.key=YOUR_CASSO_API_KEY
+casso.api.url=https://oauth.casso.vn/v2/transactions
+
+bank.auto.check=true
+bank.webhook.secret=YOUR_WEBHOOK_SECRET
+bank.dev.simulate=false

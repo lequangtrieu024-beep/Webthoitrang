@@ -1,0 +1,14 @@
+# ==============================================================
+# CAU HINH MOMO PAYMENT GATEWAY (MAU - COPY THANH momo.properties)
+# Uu tien doc tu bien moi truong:
+# MOMO_PARTNER_CODE, MOMO_ACCESS_KEY, MOMO_SECRET_KEY,
+# MOMO_ENDPOINT, MOMO_REDIRECT_URL, MOMO_IPN_URL
+# ==============================================================
+momo.partnerCode=YOUR_MOMO_PARTNER_CODE
+momo.accessKey=YOUR_MOMO_ACCESS_KEY
+momo.secretKey=YOUR_MOMO_SECRET_KEY
+momo.endpoint=https://test-payment.momo.vn/v2/gateway/api/create
+momo.redirectUrl=http://localhost:8080/ShopDuck/momo-callback
+momo.ipnUrl=http://localhost:8080/ShopDuck/momo-ipn
+momo.partnerName=ShopDuck
+momo.storeId=ShopDuckFashion

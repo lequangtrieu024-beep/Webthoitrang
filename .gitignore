@@ -1,3 +1,5 @@
 **/target/
 *.war
-shopduck/src/main/resources/mail.properties
+.env
+shopduck/src/main/resources/*.properties
+!shopduck/src/main/resources/*.properties.example

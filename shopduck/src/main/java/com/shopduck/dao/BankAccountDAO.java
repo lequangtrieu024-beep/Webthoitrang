@@ -31,18 +31,6 @@ public class BankAccountDAO {
         try (Connection conn = DBConnection.getConnection();
              Statement stmt = conn.createStatement()) {
             stmt.execute(sql);
-
-            // Kiểm tra nếu bảng trống thì chèn tài khoản mặc định MB Bank
-            String countSql = "SELECT COUNT(*) FROM `bank_accounts`";
-            try (ResultSet rs = stmt.executeQuery(countSql)) {
-                if (rs.next() && rs.getInt(1) == 0) {
-                    String insertDefault = """
-                        INSERT INTO `bank_accounts` (`bank_code`, `bank_name`, `account_number`, `account_name`, `sepay_token`, `is_active`)
-                        VALUES ('MB', 'MB Bank (Ngân hàng TMCP Quân Đội)', '40020720059999', 'MAI THANH CONG', '', 1)
-                    """;
-                    stmt.executeUpdate(insertDefault);
-                }
-            }
         } catch (Exception e) {
             System.err.println("Khởi tạo bảng bank_accounts: " + e.getMessage());
         }
@@ -97,8 +85,19 @@ public class BankAccountDAO {
             e.printStackTrace();
         }
 
-        // Fallback default
-        return new BankAccount(1, "MB", "MB Bank (Ngân hàng TMCP Quân Đội)", "40020720059999", "MAI THANH CONG", "", true, new Timestamp(System.currentTimeMillis()));
+        if (com.shopduck.config.BankConfig.ACCOUNT_NUMBER != null && !com.shopduck.config.BankConfig.ACCOUNT_NUMBER.isBlank()) {
+            return new BankAccount(
+                    0,
+                    com.shopduck.config.BankConfig.BANK_CODE,
+                    com.shopduck.config.BankConfig.BANK_NAME,
+                    com.shopduck.config.BankConfig.ACCOUNT_NUMBER,
+                    com.shopduck.config.BankConfig.ACCOUNT_NAME,
+                    com.shopduck.config.BankConfig.SEPAY_API_TOKEN,
+                    true,
+                    new Timestamp(System.currentTimeMillis())
+            );
+        }
+        return null;
     }
 
     public boolean updateSepayTokenForActive(String token) {

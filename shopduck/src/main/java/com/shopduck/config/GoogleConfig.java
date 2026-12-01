@@ -1,9 +1,9 @@
 package com.shopduck.config;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.FileOutputStream;
-import java.io.File;
 import java.util.Properties;
 
 public class GoogleConfig {
@@ -17,17 +17,30 @@ public class GoogleConfig {
     }
 
     public static void loadProperties() {
+        Properties prop = new Properties();
         try (InputStream input = GoogleConfig.class.getClassLoader().getResourceAsStream("google.properties")) {
             if (input != null) {
-                Properties prop = new Properties();
                 prop.load(input);
-                CLIENT_ID = prop.getProperty("google.client.id", CLIENT_ID).trim();
-                CLIENT_SECRET = prop.getProperty("google.client.secret", CLIENT_SECRET).trim();
-                REDIRECT_URI = prop.getProperty("google.redirect.uri", REDIRECT_URI).trim();
             }
         } catch (Exception e) {
-            System.err.println("Không thể đọc google.properties: " + e.getMessage());
+            System.err.println("[GoogleConfig] Không thể đọc google.properties: " + e.getMessage());
         }
+
+        CLIENT_ID = resolve("GOOGLE_CLIENT_ID", prop, "google.client.id", CLIENT_ID);
+        CLIENT_SECRET = resolve("GOOGLE_CLIENT_SECRET", prop, "google.client.secret", CLIENT_SECRET);
+        REDIRECT_URI = resolve("GOOGLE_REDIRECT_URI", prop, "google.redirect.uri", REDIRECT_URI);
+    }
+
+    private static String resolve(String envKey, Properties prop, String propKey, String defaultVal) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null && !envVal.isBlank()) {
+            return envVal.trim();
+        }
+        String propVal = prop.getProperty(propKey);
+        if (propVal != null && !propVal.isBlank() && !propVal.trim().startsWith("YOUR_")) {
+            return propVal.trim();
+        }
+        return defaultVal;
     }
 
     public static boolean isConfigured() {
@@ -47,24 +60,15 @@ public class GoogleConfig {
             prop.setProperty("google.client.secret", CLIENT_SECRET);
             prop.setProperty("google.redirect.uri", REDIRECT_URI);
 
-            // Ghi vào file trong classpath classes
             java.net.URL resource = GoogleConfig.class.getClassLoader().getResource("google.properties");
-            if (resource != null) {
+            if (resource != null && "file".equalsIgnoreCase(resource.getProtocol())) {
                 File file = new File(resource.toURI());
                 try (OutputStream out = new FileOutputStream(file)) {
                     prop.store(out, "Updated Google OAuth Credentials");
                 }
             }
-
-            // Ghi vào source project nếu có
-            File srcFile = new File("d:/ShopDuck/shopduck/src/main/resources/google.properties");
-            if (srcFile.exists()) {
-                try (OutputStream out = new FileOutputStream(srcFile)) {
-                    prop.store(out, "Updated Google OAuth Credentials");
-                }
-            }
         } catch (Exception e) {
-            System.err.println("Không thể ghi google.properties: " + e.getMessage());
+            System.err.println("[GoogleConfig] Không thể ghi google.properties: " + e.getMessage());
         }
     }
 

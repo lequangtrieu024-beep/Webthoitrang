@@ -9,9 +9,9 @@ import java.util.Properties;
 public class BankConfig {
 
     public static String BANK_CODE = "MB";
-    public static String BANK_NAME = "MB Bank (Ngân hàng TMCP Quân Đội)";
-    public static String ACCOUNT_NUMBER = "40020720059999";
-    public static String ACCOUNT_NAME = "MAI THANH CONG";
+    public static String BANK_NAME = "MB Bank";
+    public static String ACCOUNT_NUMBER = "";
+    public static String ACCOUNT_NAME = "";
 
     public static String SEPAY_API_TOKEN = "";
     public static String SEPAY_API_URL = "https://my.sepay.vn/userapi/transactions/list";
@@ -30,25 +30,38 @@ public class BankConfig {
     }
 
     public static synchronized void loadProperties() {
+        Properties prop = new Properties();
         try (InputStream input = BankConfig.class.getClassLoader().getResourceAsStream("bank.properties")) {
             if (input != null) {
-                Properties prop = new Properties();
                 prop.load(input);
-                BANK_CODE = prop.getProperty("bank.code", BANK_CODE);
-                BANK_NAME = prop.getProperty("bank.name", BANK_NAME);
-                ACCOUNT_NUMBER = prop.getProperty("bank.account.number", ACCOUNT_NUMBER);
-                ACCOUNT_NAME = prop.getProperty("bank.account.name", ACCOUNT_NAME);
-                SEPAY_API_TOKEN = prop.getProperty("sepay.api.token", SEPAY_API_TOKEN);
-                SEPAY_API_URL = prop.getProperty("sepay.api.url", SEPAY_API_URL);
-                CASSO_API_KEY = prop.getProperty("casso.api.key", CASSO_API_KEY);
-                CASSO_API_URL = prop.getProperty("casso.api.url", CASSO_API_URL);
-                AUTO_CHECK = Boolean.parseBoolean(prop.getProperty("bank.auto.check", "true"));
-                WEBHOOK_SECRET = prop.getProperty("bank.webhook.secret", WEBHOOK_SECRET).trim();
-                DEV_SIMULATE_ENABLED = Boolean.parseBoolean(prop.getProperty("bank.dev.simulate", "false"));
             }
         } catch (Exception e) {
-            System.err.println("Không thể đọc bank.properties, dùng cấu hình mặc định: " + e.getMessage());
+            System.err.println("[BankConfig] Không thể đọc bank.properties: " + e.getMessage());
         }
+
+        BANK_CODE = resolve("SHOPDUCK_BANK_CODE", prop, "bank.code", BANK_CODE);
+        BANK_NAME = resolve("SHOPDUCK_BANK_NAME", prop, "bank.name", BANK_NAME);
+        ACCOUNT_NUMBER = resolve("SHOPDUCK_BANK_ACCOUNT_NUMBER", prop, "bank.account.number", ACCOUNT_NUMBER);
+        ACCOUNT_NAME = resolve("SHOPDUCK_BANK_ACCOUNT_NAME", prop, "bank.account.name", ACCOUNT_NAME);
+        SEPAY_API_TOKEN = resolve("SHOPDUCK_SEPAY_API_TOKEN", prop, "sepay.api.token", SEPAY_API_TOKEN);
+        SEPAY_API_URL = resolve("SHOPDUCK_SEPAY_API_URL", prop, "sepay.api.url", SEPAY_API_URL);
+        CASSO_API_KEY = resolve("SHOPDUCK_CASSO_API_KEY", prop, "casso.api.key", CASSO_API_KEY);
+        CASSO_API_URL = resolve("SHOPDUCK_CASSO_API_URL", prop, "casso.api.url", CASSO_API_URL);
+        WEBHOOK_SECRET = resolve("SHOPDUCK_BANK_WEBHOOK_SECRET", prop, "bank.webhook.secret", WEBHOOK_SECRET);
+        AUTO_CHECK = Boolean.parseBoolean(resolve("SHOPDUCK_BANK_AUTO_CHECK", prop, "bank.auto.check", "true"));
+        DEV_SIMULATE_ENABLED = Boolean.parseBoolean(resolve("SHOPDUCK_BANK_DEV_SIMULATE", prop, "bank.dev.simulate", "false"));
+    }
+
+    private static String resolve(String envKey, Properties prop, String propKey, String defaultVal) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null && !envVal.isBlank()) {
+            return envVal.trim();
+        }
+        String propVal = prop.getProperty(propKey);
+        if (propVal != null && !propVal.isBlank() && !propVal.trim().startsWith("YOUR_")) {
+            return propVal.trim();
+        }
+        return defaultVal;
     }
 
     public static synchronized void loadFromDatabase() {
@@ -56,16 +69,24 @@ public class BankConfig {
             BankAccountDAO dao = new BankAccountDAO();
             BankAccount active = dao.getActive();
             if (active != null) {
-                BANK_CODE = active.getBankCode();
-                BANK_NAME = active.getBankName();
-                ACCOUNT_NUMBER = active.getAccountNumber();
-                ACCOUNT_NAME = active.getAccountName();
+                if (active.getBankCode() != null && !active.getBankCode().isBlank()) {
+                    BANK_CODE = active.getBankCode();
+                }
+                if (active.getBankName() != null && !active.getBankName().isBlank()) {
+                    BANK_NAME = active.getBankName();
+                }
+                if (active.getAccountNumber() != null && !active.getAccountNumber().isBlank()) {
+                    ACCOUNT_NUMBER = active.getAccountNumber();
+                }
+                if (active.getAccountName() != null && !active.getAccountName().isBlank()) {
+                    ACCOUNT_NAME = active.getAccountName();
+                }
                 if (active.getSepayToken() != null && !active.getSepayToken().isBlank()) {
                     SEPAY_API_TOKEN = active.getSepayToken().trim();
                 }
             }
         } catch (Exception e) {
-            System.err.println("Không thể nạp tài khoản ngân hàng từ DB: " + e.getMessage());
+            System.err.println("[BankConfig] Không thể nạp tài khoản ngân hàng từ DB: " + e.getMessage());
         }
     }
 
