@@ -531,7 +531,7 @@ public class CustomerDAO {
                 if (com.shopduck.util.PasswordUtil.checkPassword(password, dbPassword)) {
                     // Tự động nâng cấp sang PBKDF2 nếu mật khẩu cũ dạng plain text
                     if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                        updatePassword(customer.getEmail(), com.shopduck.util.PasswordUtil.hashPassword(password));
+                        updatePasswordById(customer.getId(), com.shopduck.util.PasswordUtil.hashPassword(password));
                     }
                     return customer;
                 }
@@ -778,23 +778,21 @@ public class CustomerDAO {
     }
 
     // =================================================
-    // CẬP NHẬT MẬT KHẨU MỚI (CHO QUÊN MẬT KHẨU / ĐỔI MẬT KHẨU)
+    // CẬP NHẬT MẬT KHẨU MỚI THEO ID (ĐÃ XÁC ĐỊNH ĐÚNG 1 TÀI KHOẢN)
     // =================================================
-    public boolean updatePassword(String identifier, String newPassword) {
-        if (identifier == null || identifier.trim().isEmpty() || newPassword == null || newPassword.isEmpty()) {
+    public boolean updatePasswordById(int customerId, String newPassword) {
+        if (customerId <= 0 || newPassword == null || newPassword.isEmpty()) {
             return false;
         }
 
-        String sql = "UPDATE customers SET password = ? WHERE email = ? OR username = ?";
+        String sql = "UPDATE customers SET password = ? WHERE id = ?";
 
         try (
             Connection conn = DBConnection.getConnection();
             PreparedStatement ps = conn.prepareStatement(sql)
         ) {
-            String val = identifier.trim();
-            ps.setString(1, com.shopduck.util.PasswordUtil.hashPassword(newPassword.trim()));
-            ps.setString(2, val);
-            ps.setString(3, val);
+            ps.setString(1, com.shopduck.util.PasswordUtil.hashPassword(newPassword));
+            ps.setInt(2, customerId);
 
             return ps.executeUpdate() > 0;
         } catch (Exception e) {

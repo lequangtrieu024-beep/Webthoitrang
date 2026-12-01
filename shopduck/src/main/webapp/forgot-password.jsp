@@ -126,12 +126,12 @@
             <!-- BƯỚC 2: NHẬP MÃ OTP + MẬT KHẨU MỚI -->
             <!-- ======================================================= -->
             <form id="step2Form" class="hidden-step">
-                <!-- KHỐI MÃ OTP GỢI Ý / MÔ PHỎNG -->
-                <div id="otpDisplayBox" class="otp-alert-box">
-                    <i class="bi bi-info-circle-fill me-1"></i>
-                    Mã xác thực của bạn là: <strong id="simulatedOtp">------</strong>
+                <!-- THÔNG BÁO ĐÃ GỬI OTP QUA EMAIL -->
+                <div id="otpNoticeBox" class="otp-alert-box">
+                    <i class="bi bi-envelope-check-fill me-1"></i>
+                    <span id="otpNoticeMessage">Nếu tài khoản tồn tại, mã OTP đã được gửi đến email đăng ký.</span>
                     <div style="font-size: 12px; color: #64748b; margin-top: 4px;">
-                        Mã có hiệu lực trong vòng 10 phút.
+                        Vui lòng kiểm tra hộp thư (kể cả mục Spam). Mã có hiệu lực trong vòng 10 phút và tối đa 5 lần nhập sai.
                     </div>
                 </div>
 
@@ -230,7 +230,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const newPasswordInput = document.getElementById("newPassword");
     const confirmPasswordInput = document.getElementById("confirmPassword");
     const btnResetPassword = document.getElementById("btnResetPassword");
-    const simulatedOtpSpan = document.getElementById("simulatedOtp");
+    const otpNoticeMessage = document.getElementById("otpNoticeMessage");
 
     const generalAlert = document.getElementById("generalAlert");
     const stepPill = document.getElementById("stepPill");
@@ -277,7 +277,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         btnSendOtp.disabled = true;
-        btnSendOtp.querySelector("span").textContent = "ĐANG TÌM TÀI KHOẢN...";
+        btnSendOtp.querySelector("span").textContent = "ĐANG XỬ LÝ...";
 
         const params = new URLSearchParams();
         params.append("action", "send_otp");
@@ -295,14 +295,13 @@ document.addEventListener("DOMContentLoaded", function () {
                 step1Form.classList.add("hidden-step");
                 step2Form.classList.remove("hidden-step");
 
-                simulatedOtpSpan.textContent = data.otp || "123456";
-                // Tự động điền OTP cho trải nghiệm thuận tiện
-                otpInput.value = data.otp || "";
+                otpNoticeMessage.textContent = data.message || "Nếu tài khoản tồn tại, mã OTP đã được gửi đến email đăng ký.";
+                otpInput.value = "";
 
                 stepPill.innerHTML = '<i class="bi bi-shield-check"></i> Bước 2 / 2: Đặt lại mật khẩu';
-                headingSubtitle.textContent = "Nhập mã OTP đã nhận và thiết lập mật khẩu mới.";
+                headingSubtitle.textContent = "Nhập mã OTP đã nhận qua email và thiết lập mật khẩu mới.";
             } else {
-                showAlert(data.message || "Không tìm thấy thông tin tài khoản!");
+                showAlert(data.message || "Không thể xử lý yêu cầu, vui lòng thử lại!");
             }
         })
         .catch(err => {
@@ -334,8 +333,8 @@ document.addEventListener("DOMContentLoaded", function () {
         const confirmPwd = confirmPasswordInput.value;
 
         let valid = true;
-        if (!otp || otp.length !== 6) {
-            document.getElementById("otpError").textContent = "Mã OTP phải gồm 6 chữ số.";
+        if (!/^\d{6}$/.test(otp)) {
+            document.getElementById("otpError").textContent = "Mã OTP phải gồm đúng 6 chữ số.";
             valid = false;
         }
 

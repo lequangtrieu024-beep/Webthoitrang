@@ -1,7 +1,10 @@
 package com.shopduck.controller;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.shopduck.dao.CustomerDAO;
 import com.shopduck.model.Customer;
+import com.shopduck.service.EmailService;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -11,11 +14,32 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
-import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 
 @WebServlet("/forgot-password")
 public class ForgotPasswordServlet extends HttpServlet {
+
+    private static final long OTP_TTL_MS = 10 * 60 * 1000L;
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final int SALT_LENGTH = 16;
+
+    private static final String ATTR_CUSTOMER_ID = "fp_customer_id";
+    private static final String ATTR_OTP_HASH = "fp_otp_hash";
+    private static final String ATTR_OTP_SALT = "fp_otp_salt";
+    private static final String ATTR_EXPIRY = "fp_expiry";
+    private static final String ATTR_ATTEMPTS = "fp_attempts";
+    private static final String ATTR_LOCK = "fp_lock";
+
+    private static final String GENERIC_SEND_MESSAGE =
+            "Nếu tài khoản tồn tại, mã OTP đã được gửi đến email đăng ký.";
+    private static final String INVALID_OR_EXPIRED_SESSION_MESSAGE =
+            "Mã OTP không chính xác hoặc phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới!";
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Gson GSON = new Gson();
 
     private CustomerDAO customerDAO;
 
@@ -36,110 +60,181 @@ public class ForgotPasswordServlet extends HttpServlet {
 
         request.setCharacterEncoding("UTF-8");
         response.setContentType("application/json;charset=UTF-8");
-        PrintWriter out = response.getWriter();
 
         String action = request.getParameter("action");
         if (action == null || action.isBlank()) {
             action = "send_otp";
         }
 
-        HttpSession session = request.getSession(true);
-
         if ("send_otp".equalsIgnoreCase(action)) {
-            String identifier = request.getParameter("identifier");
-            if (identifier == null || identifier.trim().isEmpty()) {
-                out.write("{\"success\": false, \"message\": \"Vui lòng nhập Email hoặc Tên tài khoản.\"}");
-                return;
-            }
-
-            identifier = identifier.trim();
-            Customer customer = customerDAO.getCustomerByUsernameOrEmail(identifier);
-
-            if (customer == null) {
-                out.write("{\"success\": false, \"message\": \"Không tìm thấy tài khoản với thông tin đã nhập!\"}");
-                return;
-            }
-
-            if ("locked".equalsIgnoreCase(customer.getStatus())) {
-                out.write("{\"success\": false, \"message\": \"Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên!\"}");
-                return;
-            }
-
-            // Sinh mã OTP ngẫu nhiên 6 chữ số
-            SecureRandom random = new SecureRandom();
-            int otpCode = 100000 + random.nextInt(900000);
-            String otpStr = String.valueOf(otpCode);
-
-            // Lưu vào session, có hiệu lực 10 phút
-            long expiryTime = System.currentTimeMillis() + (10 * 60 * 1000L);
-            session.setAttribute("fp_identifier", identifier);
-            session.setAttribute("fp_otp", otpStr);
-            session.setAttribute("fp_expiry", expiryTime);
-            session.setAttribute("fp_user_email", customer.getEmail());
-            session.setAttribute("fp_user_name", customer.getFullName());
-
-            // Trả về JSON thành công kèm OTP để giao diện hỗ trợ xác thực trực tiếp
-            out.write("{" +
-                    "\"success\": true, " +
-                    "\"message\": \"Mã xác thực OTP đã được tạo thành công!\", " +
-                    "\"otp\": \"" + otpStr + "\", " +
-                    "\"email\": \"" + customer.getEmail() + "\", " +
-                    "\"fullName\": \"" + customer.getFullName() + "\"" +
-                    "}");
-
+            handleSendOtp(request, response);
         } else if ("reset_password".equalsIgnoreCase(action)) {
-            String otpInput = request.getParameter("otp");
-            String newPassword = request.getParameter("password");
-            String confirmPassword = request.getParameter("confirmPassword");
+            handleResetPassword(request, response);
+        } else {
+            writeJson(response, false, "Yêu cầu không hợp lệ!");
+        }
+    }
 
-            String sessionOtp = (String) session.getAttribute("fp_otp");
-            String sessionIdentifier = (String) session.getAttribute("fp_identifier");
-            Long expiry = (Long) session.getAttribute("fp_expiry");
+    private void handleSendOtp(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String identifier = request.getParameter("identifier");
+        if (identifier == null || identifier.trim().isEmpty()) {
+            writeJson(response, false, "Vui lòng nhập Email hoặc Tên tài khoản.");
+            return;
+        }
 
-            if (sessionOtp == null || sessionIdentifier == null || expiry == null) {
-                out.write("{\"success\": false, \"message\": \"Phiên xác thực đã hết hạn. Vui lòng lấy lại mã OTP!\"}");
+        HttpSession session = request.getSession(true);
+        clearResetSession(session);
+
+        Customer customer = customerDAO.getCustomerByUsernameOrEmail(identifier.trim());
+        if (customer != null
+                && !"locked".equalsIgnoreCase(customer.getStatus())
+                && customer.getEmail() != null
+                && !customer.getEmail().isBlank()) {
+
+            String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+            byte[] salt = new byte[SALT_LENGTH];
+            SECURE_RANDOM.nextBytes(salt);
+            byte[] otpHash = sha256(salt, otp);
+
+            long expiryTime = System.currentTimeMillis() + OTP_TTL_MS;
+            session.setAttribute(ATTR_CUSTOMER_ID, customer.getId());
+            session.setAttribute(ATTR_OTP_HASH, otpHash);
+            session.setAttribute(ATTR_OTP_SALT, salt);
+            session.setAttribute(ATTR_EXPIRY, expiryTime);
+            session.setAttribute(ATTR_ATTEMPTS, 0);
+            session.setAttribute(ATTR_LOCK, new Object());
+
+            EmailService.sendPasswordResetOtpAsync(customer.getEmail(), customer.getFullName(), otp);
+        }
+
+        // Phản hồi luôn giống nhau dù tài khoản có tồn tại hay không và không bao giờ trả OTP
+        writeJson(response, true, GENERIC_SEND_MESSAGE);
+    }
+
+    private void handleResetPassword(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        HttpSession session = request.getSession(false);
+        if (session == null) {
+            writeJson(response, false, INVALID_OR_EXPIRED_SESSION_MESSAGE);
+            return;
+        }
+
+        String otpInput = request.getParameter("otp");
+        String newPassword = request.getParameter("password");
+        String confirmPassword = request.getParameter("confirmPassword");
+
+        Object lockObj = session.getAttribute(ATTR_LOCK);
+        Object lock = (lockObj != null) ? lockObj : session;
+
+        Integer verifiedCustomerId = null;
+
+        synchronized (lock) {
+            Object customerIdObj = session.getAttribute(ATTR_CUSTOMER_ID);
+            Object hashObj = session.getAttribute(ATTR_OTP_HASH);
+            Object saltObj = session.getAttribute(ATTR_OTP_SALT);
+            Object expiryObj = session.getAttribute(ATTR_EXPIRY);
+            Object attemptsObj = session.getAttribute(ATTR_ATTEMPTS);
+
+            if (!(customerIdObj instanceof Integer customerId)
+                    || !(hashObj instanceof byte[] expectedHash)
+                    || !(saltObj instanceof byte[] salt)
+                    || !(expiryObj instanceof Long expiry)) {
+                writeJson(response, false, INVALID_OR_EXPIRED_SESSION_MESSAGE);
                 return;
             }
 
             if (System.currentTimeMillis() > expiry) {
-                session.removeAttribute("fp_otp");
-                session.removeAttribute("fp_identifier");
-                session.removeAttribute("fp_expiry");
-                out.write("{\"success\": false, \"message\": \"Mã OTP đã hết hạn (quá 10 phút). Vui lòng yêu cầu mã mới!\"}");
+                clearResetSession(session);
+                writeJson(response, false, "Mã OTP đã hết hạn (quá 10 phút). Vui lòng yêu cầu mã mới!");
                 return;
             }
 
-            if (otpInput == null || !otpInput.trim().equals(sessionOtp)) {
-                out.write("{\"success\": false, \"message\": \"Mã OTP không chính xác. Vui lòng kiểm tra lại!\"}");
+            int attempts = (attemptsObj instanceof Integer) ? (Integer) attemptsObj : 0;
+            if (attempts >= MAX_OTP_ATTEMPTS) {
+                clearResetSession(session);
+                writeJson(response, false, "Bạn đã nhập sai mã OTP quá 5 lần. Mã OTP đã bị khóa, vui lòng yêu cầu mã mới!");
+                return;
+            }
+
+            String trimmedOtp = (otpInput != null) ? otpInput.trim() : "";
+            boolean otpValid = trimmedOtp.matches("\\d{6}") && verifyOtpHash(trimmedOtp, expectedHash, salt);
+            if (!otpValid) {
+                int nextAttempts = attempts + 1;
+                if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                    clearResetSession(session);
+                    writeJson(response, false, "Bạn đã nhập sai mã OTP quá 5 lần. Mã OTP đã bị khóa, vui lòng yêu cầu mã mới!");
+                } else {
+                    session.setAttribute(ATTR_ATTEMPTS, nextAttempts);
+                    int remaining = MAX_OTP_ATTEMPTS - nextAttempts;
+                    writeJson(response, false, "Mã OTP không chính xác. Bạn còn " + remaining + " lần thử!");
+                }
                 return;
             }
 
             if (newPassword == null || newPassword.trim().length() < 6) {
-                out.write("{\"success\": false, \"message\": \"Mật khẩu mới phải có ít nhất 6 ký tự!\"}");
+                writeJson(response, false, "Mật khẩu mới phải có ít nhất 6 ký tự!");
                 return;
             }
 
             if (!newPassword.equals(confirmPassword)) {
-                out.write("{\"success\": false, \"message\": \"Mật khẩu xác nhận không khớp!\"}");
+                writeJson(response, false, "Mật khẩu xác nhận không khớp!");
                 return;
             }
 
-            boolean updated = customerDAO.updatePassword(sessionIdentifier, newPassword);
-
-            if (updated) {
-                // Xóa session OTP sau khi đổi thành công
-                session.removeAttribute("fp_otp");
-                session.removeAttribute("fp_identifier");
-                session.removeAttribute("fp_expiry");
-                session.removeAttribute("fp_user_email");
-                session.removeAttribute("fp_user_name");
-
-                out.write("{\"success\": true, \"message\": \"Đổi mật khẩu thành công! Bạn có thể đăng nhập ngay bây giờ.\"}");
-            } else {
-                out.write("{\"success\": false, \"message\": \"Không thể cập nhật mật khẩu. Vui lòng thử lại sau!\"}");
-            }
-        } else {
-            out.write("{\"success\": false, \"message\": \"Yêu cầu không hợp lệ!\"}");
+            verifiedCustomerId = customerId;
         }
+
+        Customer customer = customerDAO.getCustomerById(verifiedCustomerId);
+        if (customer == null || "locked".equalsIgnoreCase(customer.getStatus())) {
+            clearResetSession(session);
+            writeJson(response, false, "Không thể cập nhật mật khẩu. Vui lòng thử lại sau!");
+            return;
+        }
+
+        boolean updated = customerDAO.updatePasswordById(verifiedCustomerId, newPassword);
+        if (updated) {
+            clearResetSession(session);
+            writeJson(response, true, "Đổi mật khẩu thành công! Bạn có thể đăng nhập ngay bây giờ.");
+        } else {
+            writeJson(response, false, "Không thể cập nhật mật khẩu. Vui lòng thử lại sau!");
+        }
+    }
+
+    private static void clearResetSession(HttpSession session) {
+        if (session == null) {
+            return;
+        }
+        session.removeAttribute(ATTR_CUSTOMER_ID);
+        session.removeAttribute(ATTR_OTP_HASH);
+        session.removeAttribute(ATTR_OTP_SALT);
+        session.removeAttribute(ATTR_EXPIRY);
+        session.removeAttribute(ATTR_ATTEMPTS);
+        session.removeAttribute(ATTR_LOCK);
+        // Xóa các khóa session cũ nếu còn sót
+        session.removeAttribute("fp_otp");
+        session.removeAttribute("fp_identifier");
+        session.removeAttribute("fp_user_email");
+        session.removeAttribute("fp_user_name");
+    }
+
+    private static byte[] sha256(byte[] salt, String otp) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update(salt);
+            return md.digest(otp.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 không khả dụng", e);
+        }
+    }
+
+    private static boolean verifyOtpHash(String otp, byte[] expectedHash, byte[] salt) {
+        byte[] actualHash = sha256(salt, otp);
+        return MessageDigest.isEqual(expectedHash, actualHash);
+    }
+
+    private static void writeJson(HttpServletResponse response, boolean success, String message) throws IOException {
+        JsonObject json = new JsonObject();
+        json.addProperty("success", success);
+        json.addProperty("message", message);
+        response.getWriter().write(GSON.toJson(json));
     }
 }

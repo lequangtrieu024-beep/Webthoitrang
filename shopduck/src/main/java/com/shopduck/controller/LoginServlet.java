@@ -65,7 +65,7 @@ public class LoginServlet extends HttpServlet {
 
                 // Tự động nâng cấp mật khẩu cũ (plain text) sang mã băm an toàn PBKDF2
                 if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                    new com.shopduck.dao.CustomerDAO().updatePassword(rs.getString("username"), com.shopduck.util.PasswordUtil.hashPassword(password));
+                    new com.shopduck.dao.CustomerDAO().updatePasswordById(rs.getInt("id"), com.shopduck.util.PasswordUtil.hashPassword(password));
                 }
 
                 if ("locked".equalsIgnoreCase(status)) {
