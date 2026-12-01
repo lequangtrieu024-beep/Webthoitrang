@@ -3,10 +3,13 @@ package com.shopduck.dao;
 import com.shopduck.model.Customer;
 import com.shopduck.config.DBConnection;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
 
 import java.util.ArrayList;
@@ -19,14 +22,33 @@ public class CustomerDAO {
     }
 
     private static void ensureWalletColumnsExist() {
-        String[] cols = {
-            "ALTER TABLE customers ADD COLUMN wallet_balance DECIMAL(12,2) DEFAULT 2500000.00",
+        String[] ddl = {
+            "ALTER TABLE customers ADD COLUMN wallet_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00",
+            "ALTER TABLE customers MODIFY COLUMN wallet_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00",
             "ALTER TABLE customers ADD COLUMN linked_wallet_type VARCHAR(50) NULL",
             "ALTER TABLE customers ADD COLUMN linked_wallet_phone VARCHAR(50) NULL",
-            "ALTER TABLE customers ADD COLUMN linked_wallet_name VARCHAR(100) NULL"
+            "ALTER TABLE customers ADD COLUMN linked_wallet_name VARCHAR(100) NULL",
+            """
+            CREATE TABLE IF NOT EXISTS wallet_transactions (
+                id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                customer_id INT NOT NULL,
+                entry_type VARCHAR(20) NOT NULL,
+                tx_category VARCHAR(30) NOT NULL,
+                amount DECIMAL(14,2) NOT NULL,
+                balance_before DECIMAL(14,2) NOT NULL,
+                balance_after DECIMAL(14,2) NOT NULL,
+                reference_id VARCHAR(128) NOT NULL,
+                order_code VARCHAR(50) DEFAULT NULL,
+                description VARCHAR(255) DEFAULT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uk_wallet_tx_ref (reference_id),
+                KEY idx_wallet_tx_customer (customer_id),
+                KEY idx_wallet_tx_order (order_code)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
         };
         try (Connection conn = DBConnection.getConnection(); Statement stmt = conn.createStatement()) {
-            for (String sql : cols) {
+            for (String sql : ddl) {
                 try {
                     stmt.executeUpdate(sql);
                 } catch (SQLException ignored) {
@@ -37,75 +59,320 @@ public class CustomerDAO {
     }
 
     public double getWalletBalance(int customerId) {
+        if (customerId <= 0) {
+            return 0.0;
+        }
         String sql = "SELECT wallet_balance FROM customers WHERE id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, customerId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    double b = rs.getDouble("wallet_balance");
-                    if (rs.wasNull()) {
-                        b = 2500000.0;
-                        updateWalletBalance(customerId, b);
-                    }
-                    return b;
+                    BigDecimal bal = rs.getBigDecimal("wallet_balance");
+                    return bal != null ? bal.doubleValue() : 0.0;
                 }
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
-        return 2500000.0;
+        return 0.0;
     }
 
-    public boolean updateWalletBalance(int customerId, double newBalance) {
-        String sql = "UPDATE customers SET wallet_balance = ? WHERE id = ?";
+    /**
+     * Trừ tiền ví nguyên tử khi thanh toán đơn hàng (ghi sổ kép DEBIT vào wallet_transactions).
+     * Trả về số dư mới (>= 0) nếu thành công, hoặc -1 nếu không đủ số dư / lỗi.
+     */
+    public double debitWalletForOrder(int customerId, BigDecimal orderAmount, String orderCode) {
+        if (customerId <= 0 || orderAmount == null || orderCode == null || orderCode.isBlank()) {
+            return -1.0;
+        }
+        BigDecimal normalizedAmount = orderAmount.setScale(2, RoundingMode.HALF_UP);
+        if (normalizedAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return -1.0;
+        }
+        String cleanOrderCode = orderCode.trim().toUpperCase();
+        String refId = "ORDER_PAY:" + cleanOrderCode;
+
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            BigDecimal currentBalance;
+            String lockSql = "SELECT wallet_balance FROM customers WHERE id = ? FOR UPDATE";
+            try (PreparedStatement psLock = conn.prepareStatement(lockSql)) {
+                psLock.setInt(1, customerId);
+                try (ResultSet rs = psLock.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return -1.0;
+                    }
+                    BigDecimal dbBal = rs.getBigDecimal("wallet_balance");
+                    currentBalance = dbBal != null ? dbBal.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            if (currentBalance.compareTo(normalizedAmount) < 0) {
+                conn.rollback();
+                return -1.0;
+            }
+
+            BigDecimal newBalance = currentBalance.subtract(normalizedAmount);
+
+            String insertLedgerSql = """
+                INSERT INTO wallet_transactions
+                (customer_id, entry_type, tx_category, amount, balance_before, balance_after, reference_id, order_code, description)
+                VALUES (?, 'DEBIT', 'ORDER_PAYMENT', ?, ?, ?, ?, ?, ?)
+            """;
+            try (PreparedStatement psLedger = conn.prepareStatement(insertLedgerSql)) {
+                psLedger.setInt(1, customerId);
+                psLedger.setBigDecimal(2, normalizedAmount);
+                psLedger.setBigDecimal(3, currentBalance);
+                psLedger.setBigDecimal(4, newBalance);
+                psLedger.setString(5, refId);
+                psLedger.setString(6, cleanOrderCode);
+                psLedger.setString(7, "Thanh toán đơn hàng #" + cleanOrderCode);
+                psLedger.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException dupEx) {
+                conn.rollback();
+                return -1.0;
+            }
+
+            String updateBalSql = "UPDATE customers SET wallet_balance = ? WHERE id = ?";
+            try (PreparedStatement psUpdate = conn.prepareStatement(updateBalSql)) {
+                psUpdate.setBigDecimal(1, newBalance);
+                psUpdate.setInt(2, customerId);
+                psUpdate.executeUpdate();
+            }
+
+            conn.commit();
+            return newBalance.doubleValue();
+        } catch (Exception e) {
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+            }
+            e.printStackTrace();
+            return -1.0;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Kiểm tra xem đơn hàng có thực sự đã trừ tiền từ ví nội bộ (có bút toán DEBIT ORDER_PAYMENT) hay không.
+     */
+    public boolean hasWalletPaymentForOrder(int customerId, String orderCode) {
+        if (customerId <= 0 || orderCode == null || orderCode.isBlank()) {
+            return false;
+        }
+        String sql = "SELECT id FROM wallet_transactions WHERE customer_id = ? AND reference_id = ? AND entry_type = 'DEBIT' LIMIT 1";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setDouble(1, newBalance);
-            ps.setInt(2, customerId);
-            return ps.executeUpdate() > 0;
+            ps.setInt(1, customerId);
+            ps.setString(2, "ORDER_PAY:" + orderCode.trim().toUpperCase());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
-        return false;
     }
 
-    public double deductWalletBalance(int customerId, double amount) {
-        double current = getWalletBalance(customerId);
-        double updated = Math.max(0.0, current - amount);
-        updateWalletBalance(customerId, updated);
-        return updated;
+    /**
+     * Hoàn tiền đơn hàng vào ví một cách nguyên tử & idempotent (chỉ cho đơn đã có bút toán DEBIT trong wallet_transactions).
+     * Trả về số dư mới nếu hoàn thành công, hoặc -1 nếu đơn chưa từng trừ ví hoặc đã hoàn trước đó.
+     */
+    public double refundOrderToWallet(int customerId, String orderCode) {
+        if (customerId <= 0 || orderCode == null || orderCode.isBlank()) {
+            return -1.0;
+        }
+        String cleanOrderCode = orderCode.trim().toUpperCase();
+        String debitRef = "ORDER_PAY:" + cleanOrderCode;
+        String refundRef = "ORDER_REFUND:" + cleanOrderCode;
+
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            BigDecimal currentBalance;
+            String lockSql = "SELECT wallet_balance FROM customers WHERE id = ? FOR UPDATE";
+            try (PreparedStatement psLock = conn.prepareStatement(lockSql)) {
+                psLock.setInt(1, customerId);
+                try (ResultSet rs = psLock.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return -1.0;
+                    }
+                    BigDecimal dbBal = rs.getBigDecimal("wallet_balance");
+                    currentBalance = dbBal != null ? dbBal.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            // Bắt buộc phải có bút toán DEBIT gốc của đúng đơn hàng này, lấy đúng số tiền đã trừ
+            BigDecimal paidAmount;
+            String checkDebitSql = "SELECT amount FROM wallet_transactions WHERE customer_id = ? AND reference_id = ? AND entry_type = 'DEBIT'";
+            try (PreparedStatement psDebit = conn.prepareStatement(checkDebitSql)) {
+                psDebit.setInt(1, customerId);
+                psDebit.setString(2, debitRef);
+                try (ResultSet rs = psDebit.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return -1.0;
+                    }
+                    paidAmount = rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            BigDecimal newBalance = currentBalance.add(paidAmount);
+
+            String insertRefundSql = """
+                INSERT INTO wallet_transactions
+                (customer_id, entry_type, tx_category, amount, balance_before, balance_after, reference_id, order_code, description)
+                VALUES (?, 'CREDIT', 'ORDER_REFUND', ?, ?, ?, ?, ?, ?)
+            """;
+            try (PreparedStatement psRefund = conn.prepareStatement(insertRefundSql)) {
+                psRefund.setInt(1, customerId);
+                psRefund.setBigDecimal(2, paidAmount);
+                psRefund.setBigDecimal(3, currentBalance);
+                psRefund.setBigDecimal(4, newBalance);
+                psRefund.setString(5, refundRef);
+                psRefund.setString(6, cleanOrderCode);
+                psRefund.setString(7, "Hoàn tiền hủy đơn hàng #" + cleanOrderCode);
+                psRefund.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException dupEx) {
+                conn.rollback();
+                return currentBalance.doubleValue();
+            }
+
+            String updateBalSql = "UPDATE customers SET wallet_balance = ? WHERE id = ?";
+            try (PreparedStatement psUpdate = conn.prepareStatement(updateBalSql)) {
+                psUpdate.setBigDecimal(1, newBalance);
+                psUpdate.setInt(2, customerId);
+                psUpdate.executeUpdate();
+            }
+
+            conn.commit();
+            return newBalance.doubleValue();
+        } catch (Exception e) {
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+            }
+            e.printStackTrace();
+            return -1.0;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException ignored) {
+                }
+            }
+        }
     }
 
-    public double addWalletBalance(int customerId, double amount) {
-        double current = getWalletBalance(customerId);
-        double updated = current + amount;
-        updateWalletBalance(customerId, updated);
-        return updated;
+    /**
+     * Ghi có vào ví CHỈ KHI có giao dịch nạp tiền đã xác thực từ cổng thanh toán bên thứ ba (gắn mã giao dịch duy nhất).
+     */
+    public double creditWalletFromVerifiedGateway(int customerId, BigDecimal amount, String gateway, String gatewayTxId, String description) {
+        if (customerId <= 0 || amount == null || gateway == null || gateway.isBlank() || gatewayTxId == null || gatewayTxId.isBlank()) {
+            return -1.0;
+        }
+        BigDecimal normalizedAmount = amount.setScale(2, RoundingMode.HALF_UP);
+        if (normalizedAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return -1.0;
+        }
+        String refId = "TOPUP:" + gateway.trim().toUpperCase() + ":" + gatewayTxId.trim();
+
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            BigDecimal currentBalance;
+            String lockSql = "SELECT wallet_balance FROM customers WHERE id = ? FOR UPDATE";
+            try (PreparedStatement psLock = conn.prepareStatement(lockSql)) {
+                psLock.setInt(1, customerId);
+                try (ResultSet rs = psLock.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return -1.0;
+                    }
+                    BigDecimal dbBal = rs.getBigDecimal("wallet_balance");
+                    currentBalance = dbBal != null ? dbBal.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            BigDecimal newBalance = currentBalance.add(normalizedAmount);
+
+            String insertLedgerSql = """
+                INSERT INTO wallet_transactions
+                (customer_id, entry_type, tx_category, amount, balance_before, balance_after, reference_id, description)
+                VALUES (?, 'CREDIT', 'GATEWAY_TOPUP', ?, ?, ?, ?, ?)
+            """;
+            try (PreparedStatement psLedger = conn.prepareStatement(insertLedgerSql)) {
+                psLedger.setInt(1, customerId);
+                psLedger.setBigDecimal(2, normalizedAmount);
+                psLedger.setBigDecimal(3, currentBalance);
+                psLedger.setBigDecimal(4, newBalance);
+                psLedger.setString(5, refId);
+                psLedger.setString(6, description != null ? description : ("Nạp ví qua " + gateway.trim().toUpperCase()));
+                psLedger.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException dupEx) {
+                conn.rollback();
+                return currentBalance.doubleValue();
+            }
+
+            String updateBalSql = "UPDATE customers SET wallet_balance = ? WHERE id = ?";
+            try (PreparedStatement psUpdate = conn.prepareStatement(updateBalSql)) {
+                psUpdate.setBigDecimal(1, newBalance);
+                psUpdate.setInt(2, customerId);
+                psUpdate.executeUpdate();
+            }
+
+            conn.commit();
+            return newBalance.doubleValue();
+        } catch (Exception e) {
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+            }
+            e.printStackTrace();
+            return -1.0;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException ignored) {
+                }
+            }
+        }
     }
 
     public boolean saveLinkedWallet(int customerId, String walletType, String phone, String name) {
-        return saveLinkedWallet(customerId, walletType, phone, name, null);
-    }
-
-    public boolean saveLinkedWallet(int customerId, String walletType, String phone, String name, Double initialBalance) {
-        String sql;
-        if (initialBalance != null && initialBalance >= 0) {
-            sql = "UPDATE customers SET linked_wallet_type = ?, linked_wallet_phone = ?, linked_wallet_name = ?, wallet_balance = ? WHERE id = ?";
-        } else {
-            sql = "UPDATE customers SET linked_wallet_type = ?, linked_wallet_phone = ?, linked_wallet_name = ?, wallet_balance = COALESCE(wallet_balance, 2000000.0) WHERE id = ?";
-        }
+        String sql = "UPDATE customers SET linked_wallet_type = ?, linked_wallet_phone = ?, linked_wallet_name = ?, wallet_balance = COALESCE(wallet_balance, 0.00) WHERE id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, walletType);
             ps.setString(2, phone);
             ps.setString(3, name);
-            if (initialBalance != null && initialBalance >= 0) {
-                ps.setDouble(4, initialBalance);
-                ps.setInt(5, customerId);
-            } else {
-                ps.setInt(4, customerId);
-            }
+            ps.setInt(4, customerId);
             return ps.executeUpdate() > 0;
         } catch (Exception e) {
             e.printStackTrace();
@@ -157,8 +424,8 @@ public class CustomerDAO {
                         info.type = type.trim().toLowerCase();
                         info.phone = rs.getString("linked_wallet_phone");
                         info.name = rs.getString("linked_wallet_name");
-                        info.balance = rs.getDouble("wallet_balance");
-                        if (rs.wasNull()) info.balance = 2500000.0;
+                        BigDecimal bal = rs.getBigDecimal("wallet_balance");
+                        info.balance = bal != null ? bal.doubleValue() : 0.0;
                         return info;
                     }
                 }

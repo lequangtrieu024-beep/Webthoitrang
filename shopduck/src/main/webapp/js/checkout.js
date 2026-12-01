@@ -541,11 +541,9 @@ document.addEventListener("DOMContentLoaded", function () {
     window.submitLinkWallet = function () {
         const phoneInput = document.getElementById("linkWalletPhone");
         const nameInput = document.getElementById("linkWalletName");
-        const balanceSelect = document.getElementById("linkWalletBalance");
 
         const phone = phoneInput ? phoneInput.value.trim() : "";
         const name = nameInput ? nameInput.value.trim() : "";
-        const balance = balanceSelect ? balanceSelect.value : "2500000";
 
         if (!phone) {
             alert("Vui lòng nhập số điện thoại Ví MoMo!");
@@ -562,7 +560,6 @@ document.addEventListener("DOMContentLoaded", function () {
         formData.append("walletType", "momo");
         formData.append("phone", phone);
         formData.append("accountName", name);
-        formData.append("initialBalance", balance);
         formData.append("ajax", "1");
 
         fetch(contextPath + "/link-wallet", {

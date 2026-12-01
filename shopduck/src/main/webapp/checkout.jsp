@@ -168,15 +168,6 @@
                                 </div>
                             </c:if>
 
-                            <c:if test="${param.walletTopup == '1'}">
-                                <div
-                                    style="background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; padding: 12px 18px; border-radius: 10px; margin-bottom: 20px; font-size: 14px; display: flex; align-items: center; gap: 10px;">
-                                    <i class="bi bi-check-circle-fill" style="color: #10b981; font-size: 18px;"></i>
-                                    <span><strong>Nạp tiền ví thành công!</strong> Số dư ví điện tử của bạn đã được cập
-                                        nhật. Bạn có thể bấm Đặt hàng ngay!</span>
-                                </div>
-                            </c:if>
-
                             <c:if test="${not empty errorMessage or not empty param.momoError}">
                                 <div class="alert-error"
                                     style="background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
@@ -461,7 +452,7 @@
                                                             <c:otherwise>
                                                                 <div style="margin-top:12px; padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; color:#b91c1c; font-size:13px; display:flex; align-items:center; gap:8px;">
                                                                     <i class="bi bi-exclamation-triangle-fill" style="color:#ef4444; font-size:16px;"></i>
-                                                                    <span>Số dư ví không đủ. Vui lòng nạp thêm tiền vào ví hoặc chọn phương thức COD / Chuyển khoản VietQR bên dưới!</span>
+                                                                    <span>Số dư ví không đủ để thanh toán đơn này. Vui lòng chọn phương thức COD, Chuyển khoản VietQR hoặc quét mã QR MoMo bên dưới!</span>
                                                                 </div>
                                                             </c:otherwise>
                                                         </c:choose>

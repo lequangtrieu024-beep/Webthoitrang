@@ -280,21 +280,15 @@ public class CheckoutServlet extends HttpServlet {
         double shippingFee = cart.getShippingFee();
         double grandTotal = Math.max(0, subtotal + shippingFee - discountAmount);
 
-        if (isLinkedWalletPay) {
+        if (isLinkedWalletPay && grandTotal > 0) {
             double currentBalance = customerDAO.getWalletBalance(customerId);
             if (currentBalance < grandTotal) {
                 request.setAttribute("errorMessage", "Số dư ví " + session.getAttribute("linkedWalletTypeName")
-                        + " không đủ để thanh toán (Hiện có: " + String.format("%,.0f", currentBalance) + "đ, cần: " + String.format("%,.0f", grandTotal) + "đ). Vui lòng nạp thêm tiền vào ví!");
+                        + " không đủ để thanh toán (Hiện có: " + String.format("%,.0f", currentBalance) + "đ, cần: " + String.format("%,.0f", grandTotal) + "đ). Vui lòng chọn COD hoặc Chuyển khoản VietQR!");
                 request.setAttribute("cart", cart);
                 request.getRequestDispatcher("/checkout.jsp").forward(request, response);
                 return;
             }
-            // Trừ tiền thực tế trong cơ sở dữ liệu
-            double newBalance = customerDAO.deductWalletBalance(customerId, grandTotal);
-            session.setAttribute("walletBalance", newBalance);
-            session.setAttribute("lastDeductedAmount", grandTotal);
-            session.setAttribute("lastRemainingBalance", newBalance);
-            session.setAttribute("lastWalletTxnId", paymentMethod + (System.currentTimeMillis() % 100000000L));
         }
 
         Order order = new Order();
@@ -305,7 +299,7 @@ public class CheckoutServlet extends HttpServlet {
         order.setCustomerPhone(phone.trim());
         order.setShippingAddress(finalShippingAddress);
         order.setPaymentMethod(paymentMethod);
-        order.setStatus(isLinkedWalletPay ? "processing" : "pending");
+        order.setStatus((isLinkedWalletPay && grandTotal <= 0) ? "processing" : "pending");
         order.setTotalAmount(BigDecimal.valueOf(grandTotal));
         order.setCouponCode(appliedCoupon != null ? appliedCoupon.getCode() : null);
         order.setDiscountAmount(BigDecimal.valueOf(discountAmount));
@@ -326,6 +320,30 @@ public class CheckoutServlet extends HttpServlet {
         try {
             int orderId = orderDAO.createOrder(order, details);
             order.setId(orderId);
+
+            // Nếu thanh toán bằng Ví liên kết: trừ tiền nguyên tử qua bảng sổ cái wallet_transactions
+            if (isLinkedWalletPay && grandTotal > 0) {
+                double newBalance = customerDAO.debitWalletForOrder(customerId, BigDecimal.valueOf(grandTotal), orderCode);
+                if (newBalance < 0) {
+                    orderDAO.cancelOrder(orderId, customerId, "Hủy tự động do số dư ví không đủ khi hạch toán");
+                    double latestBal = customerDAO.getWalletBalance(customerId);
+                    session.setAttribute("walletBalance", latestBal);
+                    request.setAttribute("errorMessage", "Số dư ví không đủ để hoàn tất thanh toán. Vui lòng chọn phương thức thanh toán khác!");
+                    request.setAttribute("cart", cart);
+                    request.getRequestDispatcher("/checkout.jsp").forward(request, response);
+                    return;
+                }
+                orderDAO.updateOrderStatus(orderId, "processing");
+                order.setStatus("processing");
+                session.setAttribute("walletBalance", newBalance);
+                session.setAttribute("lastDeductedAmount", grandTotal);
+                session.setAttribute("lastRemainingBalance", newBalance);
+                session.setAttribute("lastWalletTxnId", "ORDER_PAY:" + orderCode);
+            } else {
+                session.removeAttribute("lastDeductedAmount");
+                session.removeAttribute("lastRemainingBalance");
+                session.removeAttribute("lastWalletTxnId");
+            }
 
             // Tăng số lượt sử dụng mã khuyến mãi
             if (appliedCoupon != null) {

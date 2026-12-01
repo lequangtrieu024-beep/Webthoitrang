@@ -321,16 +321,16 @@
                     </div>
 
                     <div class="form-group-custom">
-                        <label for="initialBalance">Số dư thực tế trong ví (VND) <span style="color:#ef4444">*</span></label>
-                        <input type="number" id="initialBalance" name="initialBalance"
-                               value="<fmt:formatNumber pattern="#" value="${currentBalance > 0 ? currentBalance : 2500000}" />"
-                               min="10000" step="50000" placeholder="Nhập số dư thực tế trong ví" required>
-                        <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
-                            <button type="button" class="btn-preset-balance" onclick="setBalance(500000)" style="font-size: 11.5px; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; cursor: pointer;">500,000đ</button>
-                            <button type="button" class="btn-preset-balance" onclick="setBalance(1000000)" style="font-size: 11.5px; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; cursor: pointer;">1,000,000đ</button>
-                            <button type="button" class="btn-preset-balance" onclick="setBalance(2000000)" style="font-size: 11.5px; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; cursor: pointer;">2,000,000đ</button>
-                            <button type="button" class="btn-preset-balance" onclick="setBalance(5000000)" style="font-size: 11.5px; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; cursor: pointer;">5,000,000đ</button>
+                        <label>Số dư ví hiện tại</label>
+                        <div style="padding: 12px 16px; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font-size: 14px; color: #0f172a; display: flex; justify-content: space-between; align-items: center;">
+                            <span style="color: #64748b;">Số dư khả dụng:</span>
+                            <strong style="color: #059669; font-size: 16px;">
+                                <fmt:formatNumber value="${not empty currentBalance ? currentBalance : 0}" type="number" groupingUsed="true" />đ
+                            </strong>
                         </div>
+                        <small style="display: block; margin-top: 6px; font-size: 12px; color: #64748b;">
+                            Số dư mặc định là 0đ và chỉ thay đổi khi có giao dịch cổng thanh toán xác thực hoặc hoàn tiền đơn hàng hợp lệ.
+                        </small>
                     </div>
 
                     <div class="security-badge">
@@ -372,11 +372,6 @@
             } else {
                 iconNode.innerHTML = '<i class="bi bi-wallet-fill"></i>';
             }
-        }
-
-        function setBalance(val) {
-            var inp = document.getElementById("initialBalance");
-            if (inp) inp.value = val;
         }
 
         document.getElementById("linkWalletForm").addEventListener("submit", function(e) {

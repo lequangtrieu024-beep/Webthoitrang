@@ -175,22 +175,28 @@ public class CustomerOrderServlet extends HttpServlet {
                 reason = reason.trim();
             }
 
+            CustomerDAO custDao = new CustomerDAO();
             String payment = order.getPaymentMethod() != null ? order.getPaymentMethod().toUpperCase() : "COD";
-            boolean isQrOrPrepaid = !"COD".equalsIgnoreCase(payment);
-            boolean isMomoOrWallet = payment.contains("MOMO") || payment.contains("WALLET") || payment.contains("VÍ") || payment.contains("VI");
+            // Chỉ những đơn đã thực sự được xác nhận thanh toán (processing) mới phát sinh nghiệp vụ hoàn tiền
+            boolean wasActuallyPaid = "processing".equals(currentStatus);
+            // Chỉ hoàn vào ví nội bộ khi đơn hàng thực sự có bút toán trừ ví (DEBIT ORDER_PAYMENT) trong wallet_transactions
+            boolean paidViaInternalWallet = wasActuallyPaid && custDao.hasWalletPaymentForOrder(customerId, order.getCode());
+            boolean paidViaExternalGateway = wasActuallyPaid && !paidViaInternalWallet && !"COD".equalsIgnoreCase(payment);
 
             String reasonRecord;
-            if (isMomoOrWallet) {
-                reasonRecord = "HỦY ĐƠN (Đã TT qua Ví MoMo) - ĐÃ HOÀN TRỰC TIẾP VÀO VÍ: " + reason;
-            } else if (isQrOrPrepaid) {
+            if (paidViaInternalWallet) {
+                reasonRecord = "HỦY ĐƠN (Đã TT qua Ví liên kết) - ĐÃ HOÀN VÀO SỔ CÁI VÍ: " + reason;
+            } else if (paidViaExternalGateway) {
                 reasonRecord = "HỦY ĐƠN (Đã TT qua " + payment + ") - CẦN HOÀN TIỀN: " + reason;
-            } else {
+            } else if ("COD".equalsIgnoreCase(payment)) {
                 reasonRecord = "Hủy đơn COD: " + reason;
+            } else {
+                reasonRecord = "Hủy đơn chưa thanh toán (" + payment + "): " + reason;
             }
 
             boolean ok = orderDAO.cancelOrder(orderId, customerId, reasonRecord);
             if (ok) {
-                Customer customer = new CustomerDAO().getCustomerById(customerId);
+                Customer customer = custDao.getCustomerById(customerId);
                 String cName = (customer != null && customer.getFullName() != null)
                         ? customer.getFullName()
                         : (String) session.getAttribute("fullName");
@@ -202,11 +208,13 @@ public class CustomerOrderServlet extends HttpServlet {
                         : (String) session.getAttribute("phone");
                 String cEmail = (customer != null) ? customer.getEmail() : null;
 
-                if (isMomoOrWallet) {
-                    // HOÀN TIỀN TRỰC TIẾP VÀO VÍ MOMO / VÍ LIÊN KẾT
+                if (paidViaInternalWallet) {
+                    // HOÀN TIỀN NGUYÊN TỬ & IDEMPOTENT QUA BẢNG SỔ CÁI wallet_transactions
                     double refundAmount = order.getTotalAmount() != null ? order.getTotalAmount().doubleValue() : 0.0;
-                    double newBalance = new CustomerDAO().addWalletBalance(customerId, refundAmount);
-                    session.setAttribute("walletBalance", newBalance);
+                    double newBalance = custDao.refundOrderToWallet(customerId, order.getCode());
+                    if (newBalance >= 0) {
+                        session.setAttribute("walletBalance", newBalance);
+                    }
 
                     java.text.NumberFormat nf = java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"));
                     String formattedAmount = nf.format(refundAmount) + "₫";
@@ -217,14 +225,14 @@ public class CustomerOrderServlet extends HttpServlet {
                             order.getTotalAmount(),
                             cName,
                             cPhone,
-                            "Ví MoMo (Đã hoàn tự động " + formattedAmount + " vào Ví)",
+                            "Ví liên kết (Đã hoàn tự động " + formattedAmount + " vào Ví)",
                             reason
                     );
 
                     // Gửi tin nhắn tự động từ Admin xác nhận đã hoàn tiền vào ví
                     String adminAutoMessage = "Chào " + cName + " ạ! Em là Quản trị viên ShopDuck.\n"
-                            + "Hệ thống ghi nhận bạn vừa hủy đơn hàng #" + order.getCode() + " (thanh toán qua Ví MoMo).\n"
-                            + "Toàn bộ số tiền " + formattedAmount + " đã được hoàn trực tiếp vào Ví MoMo của bạn ngay lập tức.\n"
+                            + "Hệ thống ghi nhận bạn vừa hủy đơn hàng #" + order.getCode() + " (thanh toán qua Ví liên kết).\n"
+                            + "Toàn bộ số tiền " + formattedAmount + " đã được hoàn trực tiếp vào Ví của bạn.\n"
                             + "Bạn có thể kiểm tra lại số dư Ví trong tài khoản bất kỳ lúc nào nhé! Cảm ơn bạn rất nhiều ạ ❤️";
 
                     try {
@@ -249,11 +257,11 @@ public class CustomerOrderServlet extends HttpServlet {
                             + "\"refundAmount\": \"" + escapeJson(formattedAmount) + "\","
                             + "\"orderCode\": \"" + escapeJson(order.getCode()) + "\","
                             + "\"customerName\": \"" + escapeJson(cName) + "\","
-                            + "\"message\": \"Hủy đơn hàng thành công! Số tiền " + escapeJson(formattedAmount) + " đã được hoàn trực tiếp vào Ví MoMo của bạn.\""
+                            + "\"message\": \"Hủy đơn hàng thành công! Số tiền " + escapeJson(formattedAmount) + " đã được hoàn vào Ví của bạn.\""
                             + "}";
                     out.write(json);
 
-                } else if (isQrOrPrepaid) {
+                } else if (paidViaExternalGateway) {
                     // NẾU ĐƠN HÀNG ĐÃ THANH TOÁN BẰNG QR NGÂN HÀNG / VIETQR:
                     // Bắn thông báo realtime đến Admin & Quản trị kho
                     NotificationService.addRefundNotification(
