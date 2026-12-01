@@ -122,4 +122,17 @@ public class DBConnection {
             dataSource = null;
         }
     }
+
+    public static void main(String[] args) {
+        try (Connection conn = getConnection()) {
+            if (conn != null && !conn.isClosed()) {
+                System.out.println("KET NOI DATABASE THANH CONG! (HikariCP Pool)");
+            }
+        } catch (SQLException e) {
+            System.out.println("KET NOI DATABASE THAT BAI!");
+            e.printStackTrace();
+        } finally {
+            shutdown();
+        }
+    }
 }
