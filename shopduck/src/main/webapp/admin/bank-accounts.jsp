@@ -133,7 +133,7 @@
 
                         <!-- ================= SIDEBAR (RBAC) ================= -->
                         <jsp:include page="/admin/includes/sidebar.jsp">
-                            <jsp:param name="active" value="bank-accounts"/>
+                            <jsp:param name="active" value="bank-accounts" />
                         </jsp:include>
 
                         <!-- ================= MAIN ================= -->
@@ -176,14 +176,23 @@
 
                                     <div class="admin-profile">
                                         <div class="admin-avatar">
-                                            <%= session.getAttribute("adminFullName") != null ? session.getAttribute("adminFullName").toString().substring(0, 1).toUpperCase() : "A" %>
+                                            <%= session.getAttribute("adminFullName") !=null ?
+                                                session.getAttribute("adminFullName").toString().substring(0,
+                                                1).toUpperCase() : "A" %>
                                         </div>
                                         <div class="admin-info">
-                                            <strong><%= session.getAttribute("adminFullName") != null ? session.getAttribute("adminFullName") : "Admin" %></strong>
-                                            <span><%= session.getAttribute("adminRoleTitle") != null ? session.getAttribute("adminRoleTitle") : "Quản trị viên" %></span>
+                                            <strong>
+                                                <%= session.getAttribute("adminFullName") !=null ?
+                                                    session.getAttribute("adminFullName") : "Admin" %>
+                                            </strong>
+                                            <span>
+                                                <%= session.getAttribute("adminRoleTitle") !=null ?
+                                                    session.getAttribute("adminRoleTitle") : "Quản trị viên" %>
+                                            </span>
                                         </div>
                                     </div>
-                                    <a href="${pageContext.request.contextPath}/admin/logout" class="admin-logout-btn" title="Đăng xuất khỏi hệ thống">
+                                    <a href="${pageContext.request.contextPath}/admin/logout" class="admin-logout-btn"
+                                        title="Đăng xuất khỏi hệ thống">
                                         <i class="bi bi-box-arrow-right"></i>
                                         <span>Đăng xuất</span>
                                     </a>
