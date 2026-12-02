@@ -9,34 +9,31 @@ import java.security.spec.InvalidKeySpecException;
 import java.util.HexFormat;
 
 /**
- * Tiện ích mã hóa và xác thực mật khẩu an toàn theo tiêu chuẩn Java Cryptography (JCA).
- * Sử dụng thuật toán PBKDF2 với HMAC-SHA256 và Salt ngẫu nhiên chống tấn công Rainbow Table / Brute Force.
- * Hỗ trợ tương thích ngược với mật khẩu dạng plain text cũ trong CSDL và tự động nâng cấp sang mã băm an toàn.
+ * Tiện ích mã hóa và xác thực mật khẩu an toàn theo chuẩn OWASP (PBKDF2WithHmacSHA256, 600.000 vòng, Salt 16 bytes).
+ * Hỗ trợ nâng cấp tự động (rehash) cho các tài khoản PBKDF2 cũ có số vòng lặp thấp hơn.
+ * Không chấp nhận mật khẩu dạng plain text hoặc SHA-256 không muối.
  */
 public class PasswordUtil {
 
     private static final String ALGORITHM = "PBKDF2WithHmacSHA256";
-    private static final int ITERATIONS = 10000;
+    public static final int ITERATIONS = 600_000;
+    private static final int MIN_ACCEPTED_ITERATIONS = 1_000;
+    private static final int MAX_ACCEPTED_ITERATIONS = 5_000_000;
     private static final int KEY_LENGTH = 256; // 256 bits = 32 bytes
     private static final int SALT_LENGTH = 16;  // 16 bytes
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     /**
-     * Băm mật khẩu bằng thuật toán PBKDF2WithHmacSHA256 với Salt ngẫu nhiên 16 bytes.
-     * Định dạng trả về: PBKDF2$10000$<saltHex>$<hashHex>
+     * Luôn băm mật khẩu đầu vào bằng PBKDF2WithHmacSHA256 với Salt ngẫu nhiên 16 bytes.
+     * Không bao giờ bỏ qua chuỗi đầu vào dựa trên định dạng.
      *
      * @param plainPassword Mật khẩu gốc dạng plain text
-     * @return Chuỗi mã băm an toàn lưu vào CSDL
+     * @return Chuỗi mã băm định dạng PBKDF2$600000$<saltHex>$<hashHex>
      */
     public static String hashPassword(String plainPassword) {
         if (plainPassword == null || plainPassword.isEmpty()) {
             return null;
-        }
-
-        // Nếu đã được băm thì không băm lại
-        if (isHashed(plainPassword)) {
-            return plainPassword;
         }
 
         byte[] salt = new byte[SALT_LENGTH];
@@ -51,90 +48,84 @@ public class PasswordUtil {
     }
 
     /**
-     * Xác thực mật khẩu người dùng nhập vào so với mật khẩu lưu trong cơ sở dữ liệu.
-     * Hỗ trợ:
-     * 1. Định dạng chuẩn PBKDF2$iterations$saltHex$hashHex
-     * 2. Định dạng SHA256$saltHex$hashHex hoặc SHA-256 thô (64 ký tự hex)
-     * 3. Tương thích ngược: Mật khẩu cũ chưa mã hóa (plain text)
+     * Xác thực mật khẩu người dùng nhập vào so với chuỗi băm PBKDF2 lưu trong CSDL.
+     * Chỉ chấp nhận định dạng chuẩn PBKDF2$iterations$saltHex$hashHex (từ chối plain text và SHA-256 thô).
      *
-     * @param plainPassword Mật khẩu người dùng nhập
-     * @param storedPassword Mật khẩu lấy từ cơ sở dữ liệu
+     * @param plainPassword  Mật khẩu người dùng nhập
+     * @param storedPassword Chuỗi băm lấy từ cơ sở dữ liệu
      * @return true nếu mật khẩu chính xác
      */
     public static boolean checkPassword(String plainPassword, String storedPassword) {
-        if (plainPassword == null || storedPassword == null) {
+        if (plainPassword == null || plainPassword.isEmpty() || storedPassword == null) {
             return false;
         }
 
-        // 1. Kiểm tra định dạng chuẩn PBKDF2
-        if (storedPassword.startsWith("PBKDF2$")) {
-            String[] parts = storedPassword.split("\\$");
-            if (parts.length == 4) {
-                try {
-                    int iterations = Integer.parseInt(parts[1]);
-                    byte[] salt = HexFormat.of().parseHex(parts[2]);
-                    byte[] expectedHash = HexFormat.of().parseHex(parts[3]);
-
-                    byte[] actualHash = pbkdf2(plainPassword.toCharArray(), salt, iterations, expectedHash.length * 8);
-                    return MessageDigest.isEqual(expectedHash, actualHash);
-                } catch (Exception e) {
-                    return false;
-                }
-            }
+        if (!storedPassword.startsWith("PBKDF2$")) {
+            return false;
         }
 
-        // 2. Kiểm tra định dạng SHA256 có Salt
-        if (storedPassword.startsWith("SHA256$")) {
-            String[] parts = storedPassword.split("\\$");
-            if (parts.length == 3) {
-                try {
-                    byte[] salt = HexFormat.of().parseHex(parts[1]);
-                    byte[] expectedHash = HexFormat.of().parseHex(parts[2]);
-
-                    MessageDigest md = MessageDigest.getInstance("SHA-256");
-                    md.update(salt);
-                    byte[] actualHash = md.digest(plainPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    return MessageDigest.isEqual(expectedHash, actualHash);
-                } catch (Exception e) {
-                    return false;
-                }
-            }
+        String[] parts = storedPassword.split("\\$");
+        if (parts.length != 4) {
+            return false;
         }
 
-        // 3. Kiểm tra định dạng SHA-256 hex thuần (64 ký tự)
-        if (storedPassword.length() == 64 && storedPassword.matches("^[0-9a-fA-F]{64}$")) {
-            try {
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                byte[] actualHash = md.digest(plainPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                String actualHex = HexFormat.of().formatHex(actualHash);
-                return actualHex.equalsIgnoreCase(storedPassword);
-            } catch (Exception e) {
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            if (iterations < MIN_ACCEPTED_ITERATIONS || iterations > MAX_ACCEPTED_ITERATIONS) {
                 return false;
             }
-        }
+            byte[] salt = HexFormat.of().parseHex(parts[2]);
+            byte[] expectedHash = HexFormat.of().parseHex(parts[3]);
+            if (salt.length < 8 || expectedHash.length < 16) {
+                return false;
+            }
 
-        // 4. Tương thích ngược: Tài khoản cũ lưu mật khẩu plain text
-        return plainPassword.equals(storedPassword);
-    }
-
-    /**
-     * Kiểm tra xem chuỗi có phải là mật khẩu đã được mã hóa hay chưa.
-     */
-    public static boolean isHashed(String password) {
-        if (password == null) {
+            byte[] actualHash = pbkdf2(plainPassword.toCharArray(), salt, iterations, expectedHash.length * 8);
+            return MessageDigest.isEqual(expectedHash, actualHash);
+        } catch (Exception e) {
             return false;
         }
-        if (password.startsWith("PBKDF2$") || password.startsWith("SHA256$")) {
-            return true;
-        }
-        return password.length() == 64 && password.matches("^[0-9a-fA-F]{64}$");
     }
 
     /**
-     * Kiểm tra xem mật khẩu này có phải là mật khẩu cũ dạng plain text cần được tự động băm lại vào DB hay không.
+     * Kiểm tra chuỗi đọc từ CSDL có đúng định dạng băm PBKDF2 hay chưa.
+     * Chỉ dùng để kiểm tra giá trị lưu trong DB, không dùng để bỏ qua bước băm đầu vào người dùng.
+     */
+    public static boolean isHashed(String storedPassword) {
+        if (storedPassword == null || !storedPassword.startsWith("PBKDF2$")) {
+            return false;
+        }
+        String[] parts = storedPassword.split("\\$");
+        if (parts.length != 4) {
+            return false;
+        }
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            byte[] salt = HexFormat.of().parseHex(parts[2]);
+            byte[] hash = HexFormat.of().parseHex(parts[3]);
+            return iterations >= MIN_ACCEPTED_ITERATIONS && salt.length >= 8 && hash.length >= 16;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Kiểm tra mật khẩu trong DB có cần nâng cấp số vòng lặp lên chuẩn hiện tại (600.000) hay không.
      */
     public static boolean needsRehash(String storedPassword) {
-        return storedPassword != null && !isHashed(storedPassword);
+        if (storedPassword == null || !storedPassword.startsWith("PBKDF2$")) {
+            return true;
+        }
+        String[] parts = storedPassword.split("\\$");
+        if (parts.length != 4) {
+            return true;
+        }
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            return iterations < ITERATIONS;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 
     private static byte[] pbkdf2(char[] password, byte[] salt, int iterations, int keyLength) {
