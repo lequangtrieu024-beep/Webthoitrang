@@ -11,15 +11,16 @@ Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao
 - **Bộ sưu tập & Tìm kiếm**: Phân loại theo danh mục (áo, quần, phụ kiện, giày dép), lọc theo giá, màu sắc, sắp xếp thông minh.
 - **Chi tiết sản phẩm**: Xem thư viện hình ảnh HD, lựa chọn phân loại kích cỡ (Size) và màu sắc (Color) theo tồn kho thực tế.
 - **Giỏ hàng & Thanh toán**:
-  - Giỏ hàng động, tự động đồng bộ giữa Session và CSDL khi đăng nhập.
-  - Áp dụng mã giảm giá (Coupon).
-  - Thanh toán linh hoạt: COD, Ví điện tử MoMo (tạo mã thanh toán trực tuyến), Chuyển khoản ngân hàng tự động (VietQR).
-- **Tra cứu đơn hàng**: Theo dõi trạng thái đơn hàng nhanh chóng qua mã đơn hoặc số điện thoại mà không cần đăng nhập.
+  - Giỏ hàng động, tự động đồng bộ giữa Session và CSDL khi đăng nhập/đăng xuất.
+  - Áp dụng mã giảm giá (Coupon) kiểm tra và trừ lượt dùng nguyên tử trong transaction.
+  - Thanh toán hỗ trợ: COD, Chuyển khoản ngân hàng (VietQR + đối soát Webhook/SePay/Casso có xác thực secret & idempotent), Ví nội bộ ghi sổ kép (`wallet_transactions`). *(Lưu ý: Cổng redirect MoMo Gateway API v2 đang tắt trong `CheckoutServlet`; các endpoint giả lập chỉ khả dụng khi bật cờ dev).*
+- **Tra cứu đơn hàng**: Theo dõi trạng thái đơn hàng bắt buộc khớp cả mã đơn hàng và số điện thoại đặt hàng (hoặc tài khoản chủ đơn), có giới hạn tần suất truy vấn.
 - **Bảo mật & Đăng nhập**:
-  - Mã hóa mật khẩu toàn diện với thuật toán **PBKDF2WithHmacSHA256** và Salt ngẫu nhiên.
-  - Đăng nhập bằng tài khoản hoặc liên kết **Google OAuth 2.0**.
-  - Quên mật khẩu qua xác thực mã OTP.
-- **Trợ lý tư vấn AI**: Widget chatbot tư vấn thời trang trực tuyến tích hợp OpenAI GPT.
+  - Mã hóa mật khẩu chuẩn **PBKDF2WithHmacSHA256** (600.000 vòng lặp, Salt 16 byte, constant-time verification), tự động nâng cấp hash cũ khi đăng nhập, từ chối plain text.
+  - Bảo vệ CSRF (Synchronizer Token + `SameSite=Lax`), chống brute-force (khóa tạm sau 5 lần sai/15 phút), chống Session Fixation (`changeSessionId()`), HTTP Security Headers (`CSP`, `X-Content-Type-Options: nosniff`, `X-Frame-Options`).
+  - Đăng nhập bằng tài khoản hoặc liên kết **Google OAuth 2.0** (có kiểm tra `state`, yêu cầu cấu hình `google.properties` / biến môi trường).
+  - Quên mật khẩu qua xác thực mã OTP gửi qua SMTP (`mail.properties` — cần cấu hình SMTP thật; không trả OTP về response).
+- **Trợ lý tư vấn AI**: Widget chatbot tra cứu dữ liệu cửa hàng kết hợp OpenAI Responses API (tùy chọn cấu hình `openai.properties`, có giới hạn tần suất theo phiên/IP).
 
 ### 2. Dành cho Quản trị viên (Admin & Nhân viên):
 - **Phân quyền người dùng**:
@@ -38,10 +39,11 @@ Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao
 
 - **Ngôn ngữ**: Java 17+
 - **Nền tảng Web**: Jakarta Servlet 6.0, Jakarta Server Pages (JSP) 3.1, JSTL 3.0
-- **Cơ sở dữ liệu**: MySQL / MariaDB (kết nối qua `mysql-connector-j 9.3.0`)
+- **Cơ sở dữ liệu & Pool**: MySQL / MariaDB (`mysql-connector-j 9.3.0`) + **HikariCP 5.1.0**
+- **Logging & Kiểm thử**: SLF4J + Logback, JUnit 5 + Mockito
 - **Quản lý thư viện & Build**: Apache Maven 3.x
-- **Bảo mật**: PBKDF2 with HMAC-SHA256, 16-byte Cryptographic Salt, Constant-time verification
-- **Thanh toán**: MoMo Payment Gateway API, VietQR Banking API
+- **Bảo mật**: PBKDF2WithHmacSHA256 (600.000 vòng), Salt 16-byte, CSRF Filter, RBAC fail-closed, Upload Whitelist + Magic Bytes
+- **Thanh toán**: VietQR / SePay / Casso Webhook (xác thực secret & idempotent), Ví nội bộ ghi sổ kép *(MoMo Gateway redirect: chưa kích hoạt)*
 - **Web Server**: Apache Tomcat 10.1+
 
 ---
@@ -60,25 +62,18 @@ Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao
    CREATE DATABASE shopduck CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
 
-### 3. Cấu hình kết nối:
-Chỉnh sửa thông tin kết nối DB tại [shopduck/src/main/java/com/shopduck/config/DBConnection.java](file:///d:/ShopDuck/shopduck/src/main/java/com/shopduck/config/DBConnection.java):
-```java
-private static final String URL = "jdbc:mysql://localhost:3306/shopduck?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
-private static final String USER = "root";
-private static final String PASSWORD = "";
-```
+### 3. Cấu hình môi trường & bí mật:
+Không lưu mật khẩu/khóa API trong mã nguồn. Sử dụng biến môi trường hoặc tạo file `*.properties` từ các file mẫu `*.properties.example` trong `shopduck/src/main/resources/` (đã được `.gitignore` loại trừ):
+- `SHOPDUCK_DB_URL` / `SHOPDUCK_DB_HOST`, `SHOPDUCK_DB_PORT`, `SHOPDUCK_DB_NAME`, `SHOPDUCK_DB_USER`, `SHOPDUCK_DB_PASSWORD` (chạy `database/setup_least_privilege_user.sql` để tạo user `shopduck_app` phân quyền tối thiểu).
+- `SHOPDUCK_UPLOAD_DIR`: Thư mục lưu ảnh upload ngoài webroot (mặc định `~/shopduck/uploads/images`).
+- `bank.properties`, `mail.properties`, `google.properties`, `openai.properties` (tùy chọn).
 
-### 4. Build và Khởi động:
-Chạy script tự động:
-```bat
-deploy.bat
-```
-Hoặc dùng Maven:
+### 4. Chạy test, Build và Khởi động:
 ```bash
 cd shopduck
-mvn clean package
+mvn test package
 ```
-Sau đó copy file `target/ShopDuck.war` vào thư mục `webapps/` của Tomcat và khởi động server.
+Sau đó copy file `target/ShopDuck.war` vào thư mục `webapps/` của Tomcat và khởi động server (hoặc dùng `deploy.bat`).
 
 ---
 
