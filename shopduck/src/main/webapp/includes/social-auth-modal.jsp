@@ -26,6 +26,7 @@ function openSocialOAuth(provider, event) {
 
 // Lắng nghe tín hiệu khi cửa sổ OAuth hoàn tất đăng nhập -> tự động quay lại app
 window.addEventListener('message', function(e) {
+    if (e.origin !== window.location.origin) return;
     if (e.data && e.data.type === 'SOCIAL_AUTH_SUCCESS') {
         var contextPath = window.contextPath || '';
         if (!contextPath && typeof document !== 'undefined') {
@@ -39,7 +40,7 @@ window.addEventListener('message', function(e) {
             targetUrl = urlParams.get('redirect') || '';
         }
 
-        if (targetUrl && (targetUrl.startsWith('/') || targetUrl.startsWith(contextPath))) {
+        if (targetUrl && targetUrl.startsWith('/') && !targetUrl.startsWith('//') && !targetUrl.startsWith('/\\')) {
             window.location.href = targetUrl;
         } else {
             window.location.href = contextPath + '/?welcome=true';

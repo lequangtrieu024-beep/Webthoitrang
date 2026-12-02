@@ -1,13 +1,15 @@
 package com.shopduck.controller;
 
 import com.shopduck.dao.CustomerDAO;
-import com.shopduck.dao.OrderDAO;
 import com.shopduck.model.Cart;
 import com.shopduck.model.CartItem;
 import com.shopduck.model.Customer;
 import com.shopduck.model.Order;
-import com.shopduck.model.OrderDetail;
-import com.shopduck.service.MoMoService;
+import com.shopduck.service.OrderService;
+import com.shopduck.service.OrderService.CheckoutCommand;
+import com.shopduck.service.OrderService.CheckoutResult;
+import com.shopduck.service.OrderService.CheckoutValidationException;
+import com.shopduck.service.WalletService.InsufficientFundsException;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -15,17 +17,22 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @WebServlet("/checkout")
 public class CheckoutServlet extends HttpServlet {
 
-    private final OrderDAO orderDAO = new OrderDAO();
+    private static final Logger LOG = LoggerFactory.getLogger(CheckoutServlet.class);
     private final CustomerDAO customerDAO = new CustomerDAO();
+    private final OrderService orderService = new OrderService();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -233,199 +240,97 @@ public class CheckoutServlet extends HttpServlet {
         // Chuẩn hóa phương thức thanh toán
         String paymentMethod = "COD";
         boolean isLinkedWalletPay = false;
-        boolean isMoMoGateway = false;
 
         if ("bank".equalsIgnoreCase(payment)) {
             paymentMethod = "BANK";
-            isLinkedWalletPay = false;
         } else if ("cod".equalsIgnoreCase(payment)) {
             paymentMethod = "COD";
-            isLinkedWalletPay = false;
         } else if ("wallet".equalsIgnoreCase(payment) || "linked_wallet".equalsIgnoreCase(payment) || "linked_momo".equalsIgnoreCase(payment)) {
             paymentMethod = "MOMO";
-            if (realWalletInfo != null) {
-                isLinkedWalletPay = true;
-            } else {
-                isLinkedWalletPay = false;
-            }
-            isMoMoGateway = false;
+            isLinkedWalletPay = realWalletInfo != null;
         } else if ("momo".equalsIgnoreCase(payment) || "momo_gateway".equalsIgnoreCase(payment)
                 || "ewallet".equalsIgnoreCase(payment)) {
             paymentMethod = "MOMO";
-            // Sử dụng mã QR MoMo VietQR thật (không redirect sang Sandbox bị lỗi 1005)
-            isMoMoGateway = false;
-            isLinkedWalletPay = false;
         }
 
-
-        // Tạo mã đơn hàng duy nhất: DH + chuỗi số ngẫu nhiên 6 chữ số
-        long randSuffix = (long) (Math.random() * 900000L) + 100000L;
-        String orderCode = "DH" + randSuffix;
-
-        // Xử lý kiểm tra và áp dụng mã giảm giá
         String effectiveCouponCode = coupon != null && !coupon.trim().isEmpty() ? coupon.trim() : cart.getCouponCode();
-        double discountAmount = 0;
-        com.shopduck.model.Coupon appliedCoupon = null;
-        if (effectiveCouponCode != null && !effectiveCouponCode.isEmpty()) {
-            com.shopduck.dao.CouponDAO cDao = new com.shopduck.dao.CouponDAO();
-            appliedCoupon = cDao.getByCode(effectiveCouponCode);
-            if (appliedCoupon != null && appliedCoupon.isValid() && appliedCoupon.getValidationMessage(cart.getTotalAmount()) == null) {
-                discountAmount = appliedCoupon.calculateDiscount(cart.getTotalAmount());
-            } else {
-                appliedCoupon = null;
-            }
-        }
 
-        double subtotal = cart.getTotalAmount();
-        double shippingFee = cart.getShippingFee();
-        double grandTotal = Math.max(0, subtotal + shippingFee - discountAmount);
-
-        if (isLinkedWalletPay && grandTotal > 0) {
-            double currentBalance = customerDAO.getWalletBalance(customerId);
-            if (currentBalance < grandTotal) {
-                request.setAttribute("errorMessage", "Số dư ví " + session.getAttribute("linkedWalletTypeName")
-                        + " không đủ để thanh toán (Hiện có: " + String.format("%,.0f", currentBalance) + "đ, cần: " + String.format("%,.0f", grandTotal) + "đ). Vui lòng chọn COD hoặc Chuyển khoản VietQR!");
-                request.setAttribute("cart", cart);
-                request.getRequestDispatcher("/checkout.jsp").forward(request, response);
-                return;
-            }
-        }
-
-        Order order = new Order();
-        order.setCode(orderCode);
-        order.setCustomerId(customerId);
-        order.setCustomerName(fullname.trim());
-        order.setCustomerEmail(email != null ? email.trim() : "");
-        order.setCustomerPhone(phone.trim());
-        order.setShippingAddress(finalShippingAddress);
-        order.setPaymentMethod(paymentMethod);
-        order.setStatus((isLinkedWalletPay && grandTotal <= 0) ? "processing" : "pending");
-        order.setTotalAmount(BigDecimal.valueOf(grandTotal));
-        order.setCouponCode(appliedCoupon != null ? appliedCoupon.getCode() : null);
-        order.setDiscountAmount(BigDecimal.valueOf(discountAmount));
-
-        List<OrderDetail> details = new ArrayList<>();
-        for (CartItem ci : cart.getItems()) {
-            OrderDetail d = new OrderDetail();
-            d.setProductId(ci.getProduct().getId());
-            d.setProductName(ci.getProduct().getName());
-            d.setSize(ci.getSize() != null && !ci.getSize().isBlank() ? ci.getSize() : "M");
-            d.setColor(ci.getColor() != null && !ci.getColor().isBlank() ? ci.getColor() : "Mặc định");
-            d.setQuantity(ci.getQuantity());
-            d.setPrice(BigDecimal.valueOf(ci.getProduct().getPrice()));
-            d.setSubtotal(BigDecimal.valueOf(ci.getSubtotal()));
-            details.add(d);
-        }
+        CheckoutCommand cmd = new CheckoutCommand();
+        cmd.customerId = customerId;
+        cmd.fullName = fullname.trim();
+        cmd.email = email != null ? email.trim() : "";
+        cmd.phone = phone.trim();
+        cmd.streetAddress = streetAddress;
+        cmd.fullShippingAddress = finalShippingAddress;
+        cmd.paymentMethod = paymentMethod;
+        cmd.linkedWalletPay = isLinkedWalletPay;
+        cmd.couponCode = effectiveCouponCode;
+        cmd.cart = cart;
 
         try {
-            int orderId = orderDAO.createOrder(order, details);
-            order.setId(orderId);
+            CheckoutResult result = orderService.placeOrderAtomic(cmd);
+            Order order = result.order;
 
-            // Nếu thanh toán bằng Ví liên kết: trừ tiền nguyên tử qua bảng sổ cái wallet_transactions
-            if (isLinkedWalletPay && grandTotal > 0) {
-                double newBalance = customerDAO.debitWalletForOrder(customerId, BigDecimal.valueOf(grandTotal), orderCode);
-                if (newBalance < 0) {
-                    orderDAO.cancelOrder(orderId, customerId, "Hủy tự động do số dư ví không đủ khi hạch toán");
-                    double latestBal = customerDAO.getWalletBalance(customerId);
-                    session.setAttribute("walletBalance", latestBal);
-                    request.setAttribute("errorMessage", "Số dư ví không đủ để hoàn tất thanh toán. Vui lòng chọn phương thức thanh toán khác!");
-                    request.setAttribute("cart", cart);
-                    request.getRequestDispatcher("/checkout.jsp").forward(request, response);
-                    return;
-                }
-                orderDAO.updateOrderStatus(orderId, "processing");
-                order.setStatus("processing");
-                session.setAttribute("walletBalance", newBalance);
-                session.setAttribute("lastDeductedAmount", grandTotal);
-                session.setAttribute("lastRemainingBalance", newBalance);
-                session.setAttribute("lastWalletTxnId", "ORDER_PAY:" + orderCode);
+            if (isLinkedWalletPay && result.newWalletBalance != null) {
+                double newBal = result.newWalletBalance.doubleValue();
+                session.setAttribute("walletBalance", newBal);
+                session.setAttribute("lastDeductedAmount", result.grandTotal.doubleValue());
+                session.setAttribute("lastRemainingBalance", newBal);
+                session.setAttribute("lastWalletTxnId", "ORDER_PAY:" + order.getCode());
             } else {
                 session.removeAttribute("lastDeductedAmount");
                 session.removeAttribute("lastRemainingBalance");
                 session.removeAttribute("lastWalletTxnId");
             }
 
-            // Tăng số lượt sử dụng mã khuyến mãi
-            if (appliedCoupon != null) {
-                new com.shopduck.dao.CouponDAO().incrementUsedCount(appliedCoupon.getCode());
-            }
-
-            // Cập nhật thông tin nhận hàng mới nhất của khách hàng vào database (lưu địa chỉ đường phố để tránh lặp)
-            customerDAO.updateCustomerShippingInfo(customerId, fullname.trim(), phone.trim(), streetAddress);
-
-            // Đồng bộ lại dữ liệu trong session người dùng để UI lập tức cập nhật thông tin mới
+            // Đồng bộ lại dữ liệu trong session người dùng
             session.setAttribute("fullName", fullname.trim());
             session.setAttribute("customerName", fullname.trim());
             session.setAttribute("phone", phone.trim());
             session.setAttribute("address", streetAddress);
 
-            // Nếu thanh toán qua Cổng MoMo Gateway API v2 thật
-            if (isMoMoGateway) {
-                long momoAmount = (long) grandTotal;
-
-                // Kiểm tra giới hạn số tiền MoMo (1,000đ - 50,000,000đ)
-                if (momoAmount < 1000) {
-                    request.setAttribute("errorMessage",
-                        "Số tiền thanh toán quá nhỏ. MoMo yêu cầu tối thiểu 1,000đ. Vui lòng thêm sản phẩm vào giỏ hàng.");
-                    request.setAttribute("cart", cart);
-                    request.getRequestDispatcher("/checkout.jsp").forward(request, response);
-                    return;
-                }
-                if (momoAmount > 50_000_000) {
-                    request.setAttribute("errorMessage",
-                        "Tổng đơn hàng " + String.format("%,.0f", grandTotal) + "đ vượt giới hạn 50,000,000đ/giao dịch của MoMo. Vui lòng thanh toán bằng Chuyển khoản ngân hàng (VietQR) hoặc COD.");
-                    request.setAttribute("cart", cart);
-                    request.getRequestDispatcher("/checkout.jsp").forward(request, response);
-                    return;
-                }
-
-                MoMoService.MoMoResponse momoResp = MoMoService.createPayment(
-                        orderCode,
-                        momoAmount,
-                        "Thanh toan don hang ShopDuck #" + orderCode,
-                        null
-                );
-
-                if (momoResp != null && momoResp.resultCode == 0 && momoResp.payUrl != null && !momoResp.payUrl.isBlank()) {
-                    cleanupCartAfterOrder(session, customerId, isBuyNow, cart);
-                    session.setAttribute("lastOrder", order);
-                    session.setAttribute("lastOrderDetails", details);
-
-                    // Chuyển hướng người dùng sang Cổng thanh toán MoMo chính thức
-                    response.sendRedirect(momoResp.payUrl);
-                    return;
-                } else {
-                    String momoMsg = (momoResp != null && momoResp.message != null) ? momoResp.message : "Không thể kết nối đến cổng MoMo";
-                    int momoCode  = (momoResp != null) ? momoResp.resultCode : -1;
-                    String hint = "";
-                    if (momoCode == 22) {
-                        hint = " (Số tiền vượt giới hạn 50,000,000đ/giao dịch của MoMo — hãy chọn COD hoặc Chuyển khoản)";
-                    } else if (momoCode == 21) {
-                        hint = " (Tài khoản MoMo sandbox chưa đủ số dư thử nghiệm)";
-                    }
-                    request.setAttribute("errorMessage", "⚠️ MoMo từ chối giao dịch: " + momoMsg + hint);
-                    request.setAttribute("cart", cart);
-                    request.getRequestDispatcher("/checkout.jsp").forward(request, response);
-                    return;
-                }
-            }
-
-
-            // Dọn dẹp giỏ hàng đã thanh toán (giữ lại các món chưa chọn)
+            // Dọn dẹp giỏ hàng đã thanh toán
             cleanupCartAfterOrder(session, customerId, isBuyNow, cart);
 
-            // Lưu đơn hàng vừa tạo để trang thành công hiển thị
+            // Lưu đơn hàng và đánh dấu phiên hiện tại được phép xem /order-success
             session.setAttribute("lastOrder", order);
-            session.setAttribute("lastOrderDetails", details);
+            session.setAttribute("lastOrderDetails", result.details);
+            grantOrderViewAccess(session, order.getCode());
 
-            response.sendRedirect(request.getContextPath() + "/order-success?code=" + orderCode);
+            response.sendRedirect(request.getContextPath() + "/order-success?code=" + order.getCode());
 
+        } catch (InsufficientFundsException ife) {
+            double latestBal = ife.getAvailableBalance() != null ? ife.getAvailableBalance().doubleValue() : customerDAO.getWalletBalance(customerId);
+            BigDecimal required = ife.getRequiredAmount() != null ? ife.getRequiredAmount() : BigDecimal.ZERO;
+            session.setAttribute("walletBalance", latestBal);
+            request.setAttribute("errorMessage", "Số dư ví " + session.getAttribute("linkedWalletTypeName")
+                    + " không đủ để thanh toán (Hiện có: " + String.format("%,.0f", latestBal)
+                    + "đ, cần: " + String.format("%,.0f", required.doubleValue()) + "đ). Vui lòng chọn COD hoặc Chuyển khoản VietQR!");
+            request.setAttribute("cart", cart);
+            request.getRequestDispatcher("/checkout.jsp").forward(request, response);
+        } catch (CheckoutValidationException cve) {
+            request.setAttribute("errorMessage", cve.getMessage());
+            request.setAttribute("cart", cart);
+            request.getRequestDispatcher("/checkout.jsp").forward(request, response);
         } catch (Exception e) {
-            e.printStackTrace();
-            request.setAttribute("errorMessage", "Không thể hoàn tất đơn hàng: " + e.getMessage());
+            LOG.error("Lỗi hoàn tất đơn hàng cho customerId={}", customerId, e);
+            request.setAttribute("errorMessage", "Không thể hoàn tất đơn hàng. Vui lòng thử lại sau.");
             request.setAttribute("cart", cart);
             request.getRequestDispatcher("/checkout.jsp").forward(request, response);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void grantOrderViewAccess(HttpSession session, String orderCode) {
+        if (session == null || orderCode == null || orderCode.isBlank()) {
+            return;
+        }
+        Object existing = session.getAttribute("authorizedOrderCodes");
+        Set<String> codes = (existing instanceof Set<?> set)
+                ? new HashSet<>((Set<String>) set)
+                : new HashSet<>();
+        codes.add(orderCode.trim().toUpperCase());
+        session.setAttribute("authorizedOrderCodes", codes);
     }
 
     // Dọn dẹp giỏ hàng sau khi đặt hàng thành công:

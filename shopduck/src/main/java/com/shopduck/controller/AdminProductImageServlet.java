@@ -2,6 +2,8 @@ package com.shopduck.controller;
 
 import com.shopduck.dao.ProductDAO;
 import com.shopduck.model.ProductImage;
+import com.shopduck.util.UploadUtil;
+import com.shopduck.util.UploadUtil.BadUploadException;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
@@ -10,26 +12,22 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
-import java.util.UUID;
 
 @WebServlet("/admin/product-images")
 @MultipartConfig(
         fileSizeThreshold = 1024 * 1024,      // 1MB
-        maxFileSize = 10 * 1024 * 1024,       // 10MB
-        maxRequestSize = 20 * 1024 * 1024     // 20MB
+        maxFileSize = 5 * 1024 * 1024,        // 5MB
+        maxRequestSize = 10 * 1024 * 1024     // 10MB
 )
 public class AdminProductImageServlet extends HttpServlet {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AdminProductImageServlet.class);
     private final ProductDAO productDAO = new ProductDAO();
-    private static final String UPLOAD_DIR = "D:/ShopDuck/uploads/images";
 
     // =====================================================
     // GET: Lấy danh sách ảnh chi tiết theo productId (JSON)
@@ -74,8 +72,9 @@ public class AdminProductImageServlet extends HttpServlet {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             response.getWriter().write("{\"success\": false, \"message\": \"productId không hợp lệ\"}");
         } catch (Exception e) {
+            LOG.error("Lỗi tải danh sách ảnh sản phẩm", e);
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            response.getWriter().write("{\"success\": false, \"message\": \"" + escapeJson(e.getMessage()) + "\"}");
+            response.getWriter().write("{\"success\": false, \"message\": \"Lỗi hệ thống khi tải danh sách ảnh.\"}");
         }
     }
 
@@ -106,10 +105,13 @@ public class AdminProductImageServlet extends HttpServlet {
                     response.getWriter().write("{\"success\": false, \"message\": \"Action không hợp lệ\"}");
                 }
             }
+        } catch (NumberFormatException e) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.getWriter().write("{\"success\": false, \"message\": \"Tham số số nguyên không hợp lệ\"}");
         } catch (Exception e) {
-            e.printStackTrace();
+            LOG.error("Lỗi xử lý ảnh sản phẩm", e);
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            response.getWriter().write("{\"success\": false, \"message\": \"" + escapeJson(e.getMessage()) + "\"}");
+            response.getWriter().write("{\"success\": false, \"message\": \"Lỗi hệ thống khi xử lý ảnh sản phẩm.\"}");
         }
     }
 
@@ -138,8 +140,16 @@ public class AdminProductImageServlet extends HttpServlet {
             return;
         }
 
-        String savedFileName = saveUploadedFile(filePart);
+        String savedFileName;
+        try {
+            savedFileName = UploadUtil.saveImage(filePart, "");
+        } catch (BadUploadException bue) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.getWriter().write("{\"success\": false, \"message\": \"" + escapeJson(bue.getMessage()) + "\"}");
+            return;
+        }
         if (savedFileName == null) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             response.getWriter().write("{\"success\": false, \"message\": \"Không thể lưu file ảnh!\"}");
             return;
         }
@@ -219,67 +229,6 @@ public class AdminProductImageServlet extends HttpServlet {
         } else {
             response.getWriter().write("{\"success\": false, \"message\": \"Cập nhật số lượng thất bại!\"}");
         }
-    }
-
-    // Lưu file vào thư mục UPLOAD_DIR
-    private String saveUploadedFile(Part part) throws IOException {
-        String submittedName = extractFileName(part);
-        if (submittedName == null || submittedName.isBlank()) return null;
-
-        String ext = "";
-        int dot = submittedName.lastIndexOf('.');
-        if (dot >= 0) {
-            ext = submittedName.substring(dot).toLowerCase();
-        }
-
-        String newName = System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8) + ext;
-
-        File dir = new File(UPLOAD_DIR);
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-
-        File target = new File(dir, newName);
-        try (InputStream in = part.getInputStream()) {
-            Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        // Đồng bộ thêm các thư mục webapp và workspace
-        String[] syncDirs = {
-                getServletContext().getRealPath("/images"),
-                "C:/apache-tomcat-10.1.57-windows-x64/apache-tomcat-10.1.57/webapps/ShopDuck/images",
-                "d:/ShopDuck/shopduck/src/main/webapp/images",
-                "d:/Dowloads/ShopDuck/uploads/images"
-        };
-        for (String dirPath : syncDirs) {
-            if (dirPath != null && !dirPath.isBlank()) {
-                try {
-                    File d = new File(dirPath);
-                    if (!d.exists()) d.mkdirs();
-                    File dest = new File(d, newName);
-                    if (!dest.equals(target)) {
-                        Files.copy(target.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-
-        return newName;
-    }
-
-    private String extractFileName(Part part) {
-        String header = part.getHeader("content-disposition");
-        if (header == null) return null;
-
-        for (String token : header.split(";")) {
-            token = token.trim();
-            if (token.startsWith("filename")) {
-                String name = token.substring(token.indexOf('=') + 1).trim().replace("\"", "");
-                if (name.isEmpty()) return null;
-                return Paths.get(name).getFileName().toString();
-            }
-        }
-        return null;
     }
 
     private String escapeJson(String s) {

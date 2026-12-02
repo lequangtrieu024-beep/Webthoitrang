@@ -1,5 +1,6 @@
 package com.shopduck.controller;
 
+import com.shopduck.util.UploadUtil;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -10,24 +11,33 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.Map;
 
 /**
- * Servlet phục vụ ảnh sản phẩm được lưu ở một thư mục THẬT trên ổ đĩa,
- * nằm ngoài project và ngoài thư mục deploy của Tomcat (xem UPLOAD_DIR
- * trong ProductServlet). Nhờ vậy ảnh không bị mất khi build/deploy lại.
- *
- * Ví dụ: request "/images/1699999999_abc123.jpg" sẽ được servlet này
- * đọc từ file "D:/ShopDuck/uploads/images/1699999999_abc123.jpg" và trả về.
+ * Servlet phục vụ ảnh sản phẩm từ một thư mục cấu hình duy nhất (UploadUtil.resolveUploadDir())
+ * và tài nguyên tĩnh có sẵn trong webapp (/images).
  */
 @WebServlet(urlPatterns = {"/images/*", "/uploads/images/*", "/uploads/*"})
 public class ImageServlet extends HttpServlet {
 
-    private static final String[] CANDIDATE_DIRS = {
-            "D:/ShopDuck/uploads/images",
-            "d:/Downloads/ShopDuck/uploads/images",
-            "uploads/images"
-    };
+    private static final Map<String, String> SAFE_UPLOAD_MIME = Map.of(
+            "jpg", "image/jpeg",
+            "jpeg", "image/jpeg",
+            "png", "image/png",
+            "webp", "image/webp"
+    );
+
+    private static final Map<String, String> SAFE_STATIC_MIME = Map.of(
+            "jpg", "image/jpeg",
+            "jpeg", "image/jpeg",
+            "png", "image/png",
+            "webp", "image/webp",
+            "gif", "image/gif",
+            "svg", "image/svg+xml"
+    );
 
     private static final String SVG_PLACEHOLDER =
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\" width=\"100%\" height=\"100%\">" +
@@ -43,20 +53,30 @@ public class ImageServlet extends HttpServlet {
             "<text x=\"200\" y=\"305\" text-anchor=\"middle\" fill=\"#94a3b8\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"13\">Hình ảnh đang cập nhật</text>" +
             "</svg>";
 
+    private static class ResolvedImage {
+        final File file;
+        final String contentType;
+
+        ResolvedImage(File file, String contentType) {
+            this.file = file;
+            this.contentType = contentType;
+        }
+    }
+
     @Override
     protected void doGet(
             HttpServletRequest request,
             HttpServletResponse response
     ) throws ServletException, IOException {
 
-        String fileName = request.getPathInfo(); // dạng "/tenfile.jpg"
+        response.setHeader("X-Content-Type-Options", "nosniff");
 
+        String fileName = request.getPathInfo();
         if (fileName == null || fileName.equals("/")) {
             serveFallback(response);
             return;
         }
 
-        // Bỏ dấu "/" ở đầu
         if (fileName.startsWith("/")) {
             fileName = fileName.substring(1);
         }
@@ -64,88 +84,91 @@ public class ImageServlet extends HttpServlet {
             fileName = fileName.substring("images/".length());
         }
 
-        // Chặn path traversal (vd: ../../etc/passwd)
-        if (fileName.isBlank() || fileName.contains("..")) {
+        if (fileName.isBlank() || fileName.contains("..") || fileName.contains("\\")) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST);
             return;
         }
 
-        File file = resolveFile(fileName);
-
-        if (file == null || !file.exists() || !file.isFile()) {
-            // Không tìm thấy ảnh -> Phục vụ ảnh no-image hoặc placeholder SVG
+        ResolvedImage resolved = resolveImage(fileName);
+        if (resolved == null) {
             serveFallback(response);
             return;
         }
 
-        // Xác định content-type dựa theo phần mở rộng file
-        String contentType = getServletContext().getMimeType(file.getName());
-
-        if (contentType == null) {
-            contentType = Files.probeContentType(file.toPath());
-        }
-
-        if (contentType == null) {
-            contentType = "application/octet-stream";
-        }
-
-        response.setContentType(contentType);
-        response.setContentLengthLong(file.length());
-
-        // Cho phép trình duyệt cache ảnh (ảnh sản phẩm ít khi đổi liên tục)
+        response.setContentType(resolved.contentType);
+        response.setContentLengthLong(resolved.file.length());
         response.setHeader("Cache-Control", "public, max-age=86400");
 
-        try (
-                FileInputStream input = new FileInputStream(file);
-                OutputStream output = response.getOutputStream()
-        ) {
-
+        try (FileInputStream input = new FileInputStream(resolved.file);
+             OutputStream output = response.getOutputStream()) {
             byte[] buffer = new byte[8192];
             int bytesRead;
-
             while ((bytesRead = input.read(buffer)) != -1) {
                 output.write(buffer, 0, bytesRead);
             }
         }
     }
 
-    private File resolveFile(String fileName) {
-        // 1. Thử qua các thư mục uploads trên ổ đĩa
-        for (String dirPath : CANDIDATE_DIRS) {
-            File f = new File(dirPath, fileName);
-            if (f.exists() && f.isFile()) {
-                return f;
+    private ResolvedImage resolveImage(String relativePath) {
+        String ext = getExtension(relativePath);
+        if (ext == null) {
+            return null;
+        }
+
+        // 1. Thư mục upload duy nhất ngoài webroot: CHỈ cho phép jpg/jpeg/png/webp (chặn svg/html)
+        if (SAFE_UPLOAD_MIME.containsKey(ext)) {
+            Path uploadBase = UploadUtil.resolveUploadDir();
+            Path candidate = uploadBase.resolve(relativePath).normalize();
+            if (candidate.startsWith(uploadBase)) {
+                File f = candidate.toFile();
+                if (f.exists() && f.isFile()) {
+                    return new ResolvedImage(f, SAFE_UPLOAD_MIME.get(ext));
+                }
+            }
+
+            Path localFallback = Paths.get("uploads", "images").toAbsolutePath().normalize();
+            Path localCandidate = localFallback.resolve(relativePath).normalize();
+            if (localCandidate.startsWith(localFallback)) {
+                File f = localCandidate.toFile();
+                if (f.exists() && f.isFile()) {
+                    return new ResolvedImage(f, SAFE_UPLOAD_MIME.get(ext));
+                }
             }
         }
 
-        // 2. Thử qua real path trong webapp (/images/...)
-        String realPath = getServletContext().getRealPath("/images/" + fileName);
-        if (realPath != null) {
-            File f = new File(realPath);
-            if (f.exists() && f.isFile()) {
-                return f;
-            }
-        }
-
-        // 3. Thử qua real path /uploads/images/...
-        String uploadRealPath = getServletContext().getRealPath("/uploads/images/" + fileName);
-        if (uploadRealPath != null) {
-            File f = new File(uploadRealPath);
-            if (f.exists() && f.isFile()) {
-                return f;
+        // 2. Tài nguyên ảnh tĩnh có sẵn trong webapp (/images/...)
+        if (SAFE_STATIC_MIME.containsKey(ext)) {
+            String realBase = getServletContext().getRealPath("/images");
+            if (realBase != null) {
+                Path basePath = Paths.get(realBase).toAbsolutePath().normalize();
+                Path candidate = basePath.resolve(relativePath).normalize();
+                if (candidate.startsWith(basePath)) {
+                    File f = candidate.toFile();
+                    if (f.exists() && f.isFile()) {
+                        return new ResolvedImage(f, SAFE_STATIC_MIME.get(ext));
+                    }
+                }
             }
         }
 
         return null;
     }
 
+    private static String getExtension(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) {
+            return null;
+        }
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
     private void serveFallback(HttpServletResponse response) throws IOException {
-        File fallbackFile = resolveFile("no-image.png");
-        if (fallbackFile != null && fallbackFile.exists() && fallbackFile.isFile()) {
+        ResolvedImage fallback = resolveImage("no-image.png");
+        if (fallback != null) {
             response.setContentType("image/png");
-            response.setContentLengthLong(fallbackFile.length());
+            response.setContentLengthLong(fallback.file.length());
             response.setHeader("Cache-Control", "no-cache");
-            try (FileInputStream input = new FileInputStream(fallbackFile);
+            try (FileInputStream input = new FileInputStream(fallback.file);
                  OutputStream output = response.getOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int bytesRead;

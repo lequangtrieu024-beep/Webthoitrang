@@ -60,20 +60,29 @@ public class GoogleOAuthServlet extends HttpServlet {
         req.setCharacterEncoding("UTF-8");
         String action = req.getParameter("action");
 
-        if ("save_credentials".equals(action)) {
-            String clientId = req.getParameter("clientId");
-            String clientSecret = req.getParameter("clientSecret");
-            String redirectUri = req.getParameter("redirectUri");
-
-            if (clientId != null && clientSecret != null) {
-                GoogleConfig.updateCredentials(clientId, clientSecret, redirectUri);
+        if ("save_credentials".equals(action) || "clear_credentials".equals(action)) {
+            HttpSession adminSession = req.getSession(false);
+            if (adminSession == null
+                    || !(adminSession.getAttribute("adminId") instanceof Integer adminId)
+                    || adminId <= 0
+                    || !"admin".equalsIgnoreCase(String.valueOf(adminSession.getAttribute("adminRole")))) {
+                resp.sendError(HttpServletResponse.SC_FORBIDDEN, "Chỉ quản trị viên mới có quyền cấu hình OAuth.");
+                return;
             }
 
-            resp.sendRedirect(req.getContextPath() + "/auth/google");
-            return;
-        }
+            if ("save_credentials".equals(action)) {
+                String clientId = req.getParameter("clientId");
+                String clientSecret = req.getParameter("clientSecret");
+                String redirectUri = req.getParameter("redirectUri");
 
-        if ("clear_credentials".equals(action)) {
+                if (clientId != null && clientSecret != null) {
+                    GoogleConfig.updateCredentials(clientId, clientSecret, redirectUri);
+                }
+
+                resp.sendRedirect(req.getContextPath() + "/auth/google");
+                return;
+            }
+
             GoogleConfig.clearCredentials();
             resp.sendRedirect(req.getContextPath() + "/auth/google");
             return;
@@ -99,7 +108,15 @@ public class GoogleOAuthServlet extends HttpServlet {
 
         // Kiểm tra xem đã có Google Client ID & Secret chưa
         if (!GoogleConfig.isConfigured()) {
-            showGoogleSetupGuide(req, resp);
+            HttpSession existingSession = req.getSession(false);
+            boolean isAdmin = existingSession != null
+                    && existingSession.getAttribute("adminId") instanceof Integer
+                    && "admin".equalsIgnoreCase(String.valueOf(existingSession.getAttribute("adminRole")));
+            if (isAdmin) {
+                showGoogleSetupGuide(req, resp);
+            } else {
+                resp.sendRedirect(req.getContextPath() + "/login?error=google_not_configured");
+            }
             return;
         }
 
@@ -127,12 +144,26 @@ public class GoogleOAuthServlet extends HttpServlet {
     private void handleGoogleCallback(HttpServletRequest req, HttpServletResponse resp)
             throws IOException {
 
-        HttpSession session = req.getSession(true);
+        HttpSession session = req.getSession(false);
         String code = req.getParameter("code");
+        String state = req.getParameter("state");
         String error = req.getParameter("error");
 
         if (error != null || code == null || code.trim().isEmpty()) {
             resp.sendRedirect(req.getContextPath() + "/login?error=google_cancelled");
+            return;
+        }
+
+        // Kiểm tra CSRF state từ OAuth callback
+        String expectedState = (session != null) ? (String) session.getAttribute("oauth_state") : null;
+        if (session != null) {
+            session.removeAttribute("oauth_state");
+        }
+        if (expectedState == null || state == null
+                || !java.security.MessageDigest.isEqual(
+                        expectedState.getBytes(StandardCharsets.UTF_8),
+                        state.getBytes(StandardCharsets.UTF_8))) {
+            resp.sendRedirect(req.getContextPath() + "/login?error=google_invalid_state");
             return;
         }
 
@@ -213,7 +244,7 @@ public class GoogleOAuthServlet extends HttpServlet {
                 }
 
                 customer.setUsername(username);
-                customer.setPassword(com.shopduck.util.PasswordUtil.hashPassword("google_oauth_" + System.currentTimeMillis()));
+                customer.setPassword(UUID.randomUUID().toString());
                 customer.setPhone("0774329190");
                 customer.setAddress("Việt Nam");
                 customer.setStatus("active");
@@ -223,7 +254,8 @@ public class GoogleOAuthServlet extends HttpServlet {
             }
 
             if (customer != null) {
-                // 4. Thiết lập Session đăng nhập
+                // 4. Chống Session Fixation & Thiết lập Session đăng nhập
+                req.changeSessionId();
                 session.setAttribute("customerId", customer.getId());
                 session.setAttribute("fullName", customer.getFullName());
                 session.setAttribute("username", customer.getUsername());
@@ -261,7 +293,7 @@ public class GoogleOAuthServlet extends HttpServlet {
 
         } catch (Exception e) {
             e.printStackTrace();
-            resp.sendRedirect(req.getContextPath() + "/login?error=" + URLEncoder.encode(e.getMessage() != null ? e.getMessage() : "unknown", StandardCharsets.UTF_8));
+            resp.sendRedirect(req.getContextPath() + "/login?error=google_auth_error");
         }
     }
 

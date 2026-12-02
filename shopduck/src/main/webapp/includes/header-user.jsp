@@ -35,10 +35,13 @@
                     <span>Tra cứu đơn hàng</span>
                 </a>
                 <div class="dropdown-divider"></div>
-                <a href="${pageContext.request.contextPath}/logout" class="dropdown-menu-item logout-item">
-                    <i class="bi bi-box-arrow-right"></i>
-                    <span>Đăng xuất</span>
-                </a>
+                <form action="${pageContext.request.contextPath}/logout" method="post" style="margin:0;">
+                    <input type="hidden" name="_csrf" value="${sessionScope.csrfToken}" />
+                    <button type="submit" class="dropdown-menu-item logout-item" style="width:100%;background:none;border:none;text-align:left;cursor:pointer;">
+                        <i class="bi bi-box-arrow-right"></i>
+                        <span>Đăng xuất</span>
+                    </button>
+                </form>
             </div>
         </div>
     </c:when>
@@ -55,3 +58,4 @@
         </div>
     </c:otherwise>
 </c:choose>
+<script src="${pageContext.request.contextPath}/js/csrf.js"></script>

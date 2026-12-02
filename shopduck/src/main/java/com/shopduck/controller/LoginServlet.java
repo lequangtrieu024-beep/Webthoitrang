@@ -1,6 +1,9 @@
 package com.shopduck.controller;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.shopduck.config.DBConnection;
+import com.shopduck.service.RateLimitService;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -8,14 +11,21 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.Locale;
 
 @WebServlet("/login")
 public class LoginServlet extends HttpServlet {
+
+    private static final Logger LOG = LoggerFactory.getLogger(LoginServlet.class);
+    private static final Gson GSON = new Gson();
+    private static final String INVALID_CRED_MSG = "Sai tài khoản hoặc mật khẩu.";
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp)
@@ -30,10 +40,22 @@ public class LoginServlet extends HttpServlet {
         req.setCharacterEncoding("UTF-8");
         resp.setContentType("application/json; charset=UTF-8");
 
-        String username = req.getParameter("username");
+        String rawUsername = req.getParameter("username");
         String password = req.getParameter("password");
+        String username = rawUsername != null ? rawUsername.trim() : "";
 
-        // LẤY TOÀN BỘ DÒNG DỮ LIỆU CỦA KHÁCH HÀNG THEO USERNAME
+        if (username.isEmpty() || password == null || password.isEmpty()) {
+            writeError(resp, HttpServletResponse.SC_BAD_REQUEST, "password", "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.");
+            return;
+        }
+
+        String clientIp = req.getRemoteAddr() != null ? req.getRemoteAddr() : "unknown";
+        String rateKey = "login:cust:" + clientIp + ":" + username.toLowerCase(Locale.ROOT);
+        if (RateLimitService.isBlocked(rateKey, RateLimitService.LOGIN_MAX_ATTEMPTS, RateLimitService.LOGIN_WINDOW_MS)) {
+            writeError(resp, 429, "password", "Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.");
+            return;
+        }
+
         String sql = "SELECT id, full_name, username, email, phone, password, address, status " +
                 "FROM customers WHERE username = ?";
 
@@ -45,48 +67,47 @@ public class LoginServlet extends HttpServlet {
             try (ResultSet rs = stmt.executeQuery()) {
 
                 if (!rs.next()) {
-                    // KHÔNG TÌM THẤY USERNAME
-                    resp.getWriter().write(
-                            "{\"success\": false, \"field\": \"username\", " +
-                                    "\"message\": \"Tài khoản không tồn tại.\"}");
+                    RateLimitService.recordFailure(rateKey, RateLimitService.LOGIN_WINDOW_MS);
+                    writeError(resp, HttpServletResponse.SC_UNAUTHORIZED, "password", INVALID_CRED_MSG);
                     return;
                 }
 
                 String dbPassword = rs.getString("password");
                 String status = rs.getString("status");
 
-                // Xác thực mật khẩu bằng PasswordUtil (hỗ trợ cả mã băm PBKDF2/SHA-256 và mật khẩu cũ)
                 if (!com.shopduck.util.PasswordUtil.checkPassword(password, dbPassword)) {
-                    resp.getWriter().write(
-                            "{\"success\": false, \"field\": \"password\", " +
-                                    "\"message\": \"Mật khẩu không đúng.\"}");
+                    RateLimitService.recordFailure(rateKey, RateLimitService.LOGIN_WINDOW_MS);
+                    writeError(resp, HttpServletResponse.SC_UNAUTHORIZED, "password", INVALID_CRED_MSG);
                     return;
-                }
-
-                // Tự động nâng cấp mật khẩu cũ (plain text) sang mã băm an toàn PBKDF2
-                if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                    new com.shopduck.dao.CustomerDAO().updatePasswordById(rs.getInt("id"), com.shopduck.util.PasswordUtil.hashPassword(password));
                 }
 
                 if ("locked".equalsIgnoreCase(status)) {
-                    resp.getWriter().write(
-                            "{\"success\": false, " +
-                                    "\"message\": \"Tài khoản đã bị khóa.\"}");
+                    writeError(resp, HttpServletResponse.SC_FORBIDDEN, "password", "Tài khoản đã bị khóa.");
                     return;
                 }
 
-                // ĐĂNG NHẬP THÀNH CÔNG -> LƯU THÔNG TIN VÀO SESSION
-                HttpSession session = req.getSession(true);
+                RateLimitService.reset(rateKey);
+
                 int custId = rs.getInt("id");
+                // Tự động nâng cấp mật khẩu cũ (10.000 vòng) sang chuẩn 600.000 vòng
+                if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
+                    new com.shopduck.dao.CustomerDAO().updatePasswordById(custId, password);
+                }
+
+                // Chống Session Fixation: tạo hoặc đổi Session ID mới ngay khi xác thực thành công
+                HttpSession session = req.getSession(true);
+                req.changeSessionId();
+
+                String fullName = rs.getString("full_name");
                 session.setAttribute("customerId", custId);
-                session.setAttribute("fullName", rs.getString("full_name"));
+                session.setAttribute("fullName", fullName);
                 session.setAttribute("username", rs.getString("username"));
                 session.setAttribute("email", rs.getString("email"));
                 session.setAttribute("phone", rs.getString("phone"));
 
                 com.shopduck.model.Customer customer = new com.shopduck.model.Customer();
                 customer.setId(custId);
-                customer.setFullName(rs.getString("full_name"));
+                customer.setFullName(fullName);
                 customer.setUsername(rs.getString("username"));
                 customer.setEmail(rs.getString("email"));
                 customer.setPhone(rs.getString("phone"));
@@ -108,15 +129,27 @@ public class LoginServlet extends HttpServlet {
                 }
                 session.setAttribute("cart", dbCart);
 
-                resp.getWriter().write(
-                        "{\"success\": true, \"message\": \"Đăng nhập thành công!\", " +
-                                "\"fullName\": \"" + rs.getString("full_name") + "\"}");
+                JsonObject ok = new JsonObject();
+                ok.addProperty("success", true);
+                ok.addProperty("message", "Đăng nhập thành công!");
+                ok.addProperty("fullName", fullName != null ? fullName : "");
+                resp.getWriter().write(GSON.toJson(ok));
             }
 
         } catch (Exception e) {
-            e.printStackTrace();
-            resp.getWriter().write(
-                    "{\"success\": false, \"message\": \"Lỗi hệ thống, vui lòng thử lại.\"}");
+            LOG.error("Lỗi đăng nhập khách hàng", e);
+            writeError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null, "Lỗi hệ thống, vui lòng thử lại.");
         }
+    }
+
+    private void writeError(HttpServletResponse resp, int statusCode, String field, String message) throws IOException {
+        resp.setStatus(statusCode);
+        JsonObject err = new JsonObject();
+        err.addProperty("success", false);
+        if (field != null) {
+            err.addProperty("field", field);
+        }
+        err.addProperty("message", message);
+        resp.getWriter().write(GSON.toJson(err));
     }
 }

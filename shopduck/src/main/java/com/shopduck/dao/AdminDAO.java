@@ -56,7 +56,7 @@ public class AdminDAO {
                     String dbPassword = rs.getString("password");
                     if (com.shopduck.util.PasswordUtil.checkPassword(password, dbPassword)) {
                         if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                            updatePassword(rs.getInt("id"), com.shopduck.util.PasswordUtil.hashPassword(password));
+                            updatePassword(rs.getInt("id"), password);
                         }
                         return mapRow(rs);
                     }
@@ -159,11 +159,14 @@ public class AdminDAO {
         return false;
     }
 
-    public boolean updatePassword(int adminId, String newHashedPassword) {
+    public boolean updatePassword(int adminId, String newPlainPassword) {
+        if (adminId <= 0 || newPlainPassword == null || newPlainPassword.isEmpty()) {
+            return false;
+        }
         String sql = "UPDATE admins SET password = ? WHERE id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, com.shopduck.util.PasswordUtil.hashPassword(newHashedPassword));
+            ps.setString(1, com.shopduck.util.PasswordUtil.hashPassword(newPlainPassword));
             ps.setInt(2, adminId);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {

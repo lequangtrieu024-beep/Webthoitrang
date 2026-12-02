@@ -93,7 +93,7 @@ public class OrderServlet extends HttpServlet {
                                 ex.printStackTrace();
                             }
                         }
-                    } else {
+                    } else if (oldOrder != null && com.shopduck.service.OrderService.isValidTransition(oldOrder.getStatus(), status)) {
                         success = orderDAO.updateStatus(id, status);
                     }
                 }

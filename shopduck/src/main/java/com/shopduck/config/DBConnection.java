@@ -2,6 +2,8 @@ package com.shopduck.config;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.util.Properties;
  */
 public class DBConnection {
 
+    private static final Logger LOG = LoggerFactory.getLogger(DBConnection.class);
     private static final Properties DB_PROPS = loadProperties();
     private static volatile HikariDataSource dataSource;
 
@@ -27,7 +30,7 @@ public class DBConnection {
                 props.load(is);
             }
         } catch (IOException e) {
-            System.err.println("[DBConnection] Không thể đọc db.properties: " + e.getMessage());
+            LOG.warn("Không thể đọc db.properties: {}", e.getMessage());
         }
         return props;
     }
@@ -129,8 +132,7 @@ public class DBConnection {
                 System.out.println("KET NOI DATABASE THANH CONG! (HikariCP Pool)");
             }
         } catch (SQLException e) {
-            System.out.println("KET NOI DATABASE THAT BAI!");
-            e.printStackTrace();
+            LOG.error("KET NOI DATABASE THAT BAI!", e);
         } finally {
             shutdown();
         }

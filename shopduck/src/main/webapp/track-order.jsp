@@ -370,8 +370,8 @@
                 </p>
 
                 <form action="${pageContext.request.contextPath}/track-order" method="get" class="track-search-form">
-                    <input type="text" name="orderCode" value="${searchOrderCode}" class="track-search-input" placeholder="Mã đơn hàng (ví dụ: DH001, DH123456)..." required>
-                    <input type="tel" name="phone" value="${searchPhone}" class="track-search-input" placeholder="Số điện thoại nhận hàng...">
+                    <input type="text" name="orderCode" value="<c:out value='${searchOrderCode}'/>" class="track-search-input" placeholder="Mã đơn hàng (ví dụ: DH001, DH123456)..." required>
+                    <input type="tel" name="phone" value="<c:out value='${searchPhone}'/>" class="track-search-input" placeholder="Số điện thoại đặt hàng (10 số)..." required>
                     <button type="submit" class="btn-track">
                         <i class="bi bi-search"></i> Tra cứu ngay
                     </button>
@@ -382,7 +382,7 @@
             <c:if test="${not empty errorMessage}">
                 <div style="background: #fee2e2; border: 1px solid #fca5a5; color: #b91c1c; padding: 16px 20px; border-radius: 12px; margin-bottom: 25px; display: flex; align-items: center; gap: 12px;">
                     <i class="bi bi-exclamation-triangle-fill" style="font-size: 20px;"></i>
-                    <span>${errorMessage}</span>
+                    <span><c:out value="${errorMessage}" /></span>
                 </div>
             </c:if>
 

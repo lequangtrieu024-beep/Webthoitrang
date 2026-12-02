@@ -1,6 +1,7 @@
 package com.shopduck.controller;
 
 import com.shopduck.config.DBConnection;
+import com.shopduck.service.RateLimitService;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -8,14 +9,21 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.Locale;
+import java.util.Set;
 
 @WebServlet("/admin/login")
 public class AdminLoginServlet extends HttpServlet {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AdminLoginServlet.class);
+    private static final Set<String> ALLOWED_ROLES = Set.of("admin", "warehouse", "sales");
 
     @Override
     protected void doPost(
@@ -25,36 +33,26 @@ public class AdminLoginServlet extends HttpServlet {
 
         request.setCharacterEncoding("UTF-8");
 
-        String username =
-                request.getParameter("username");
-
-        String password =
-                request.getParameter("password");
-
-
-        // ==============================
-        // KIỂM TRA RỖNG
-        // ==============================
+        String username = request.getParameter("username");
+        String password = request.getParameter("password");
 
         if (username == null || username.trim().isEmpty()
-                || password == null || password.trim().isEmpty()) {
+                || password == null || password.isEmpty()) {
 
-            request.setAttribute(
-                    "error",
-                    "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu."
-            );
-
-            request.getRequestDispatcher(
-                    "/admin/admin-login.jsp"
-            ).forward(request, response);
-
+            request.setAttribute("error", "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.");
+            request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
             return;
         }
 
-
-        // ==============================
-        // SQL
-        // ==============================
+        String input = username.trim();
+        String clientIp = request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+        String rateKey = "login:admin:" + clientIp + ":" + input.toLowerCase(Locale.ROOT);
+        if (RateLimitService.isBlocked(rateKey, RateLimitService.LOGIN_MAX_ATTEMPTS, RateLimitService.LOGIN_WINDOW_MS)) {
+            response.setStatus(429);
+            request.setAttribute("error", "Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.");
+            request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
+            return;
+        }
 
         String sql =
                 "SELECT id, username, password, full_name, email, role, status " +
@@ -62,124 +60,77 @@ public class AdminLoginServlet extends HttpServlet {
                 "WHERE (username = ? OR email = ?) " +
                 "AND status = 'active'";
 
-
         try (
                 Connection conn = DBConnection.getConnection();
-
-                PreparedStatement ps =
-                        conn.prepareStatement(sql)
+                PreparedStatement ps = conn.prepareStatement(sql)
         ) {
-
-            String input = username.trim();
             ps.setString(1, input);
             ps.setString(2, input);
 
-
             ResultSet rs = ps.executeQuery();
-
-
-            // ==============================
-            // KIỂM TRA MẬT KHẨU & ĐĂNG NHẬP
-            // ==============================
 
             if (rs.next()) {
 
                 String dbPassword = rs.getString("password");
 
                 if (!com.shopduck.util.PasswordUtil.checkPassword(password, dbPassword)) {
-                    request.setAttribute(
-                            "error",
-                            "Tên đăng nhập hoặc mật khẩu không đúng."
-                    );
-                    request.getRequestDispatcher(
-                            "/admin/admin-login.jsp"
-                    ).forward(request, response);
+                    RateLimitService.recordFailure(rateKey, RateLimitService.LOGIN_WINDOW_MS);
+                    request.setAttribute("error", "Sai tài khoản hoặc mật khẩu.");
+                    request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
                     return;
                 }
 
-                // Tự động nâng cấp sang mã băm PBKDF2 nếu mật khẩu cũ là plain text
+                String rawRole = rs.getString("role");
+                String role = (rawRole != null) ? rawRole.trim().toLowerCase(Locale.ROOT) : "";
+                if (!ALLOWED_ROLES.contains(role)) {
+                    request.setAttribute("error", "Tài khoản chưa được phân quyền hợp lệ.");
+                    request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
+                    return;
+                }
+
+                RateLimitService.reset(rateKey);
+
+                // Tự động nâng cấp sang mã băm PBKDF2 600.000 vòng nếu mật khẩu cũ dùng số vòng thấp hơn
                 if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                    new com.shopduck.dao.AdminDAO().updatePassword(rs.getInt("id"), com.shopduck.util.PasswordUtil.hashPassword(password));
+                    new com.shopduck.dao.AdminDAO().updatePassword(rs.getInt("id"), password);
                 }
 
-                HttpSession session =
-                        request.getSession();
+                // Chống Session Fixation: đổi Session ID sau khi đăng nhập thành công
+                HttpSession session = request.getSession(true);
+                request.changeSessionId();
 
-                session.setAttribute(
-                        "adminId",
-                        rs.getInt("id")
-                );
-
-                session.setAttribute(
-                        "adminUsername",
-                        rs.getString("username")
-                );
-
-                session.setAttribute(
-                        "adminFullName",
-                        rs.getString("full_name")
-                );
-
-                session.setAttribute(
-                        "adminEmail",
-                        rs.getString("email")
-                );
-
-                String role = "admin";
-                try {
-                    String r = rs.getString("role");
-                    if (r != null && !r.isBlank()) role = r;
-                } catch (Exception ignored) {}
-
+                session.setAttribute("adminId", rs.getInt("id"));
+                session.setAttribute("adminUsername", rs.getString("username"));
+                session.setAttribute("adminFullName", rs.getString("full_name"));
+                session.setAttribute("adminEmail", rs.getString("email"));
                 session.setAttribute("adminRole", role);
+                session.setAttribute("adminInfoRefreshed", Boolean.TRUE);
 
-                String roleTitle = "Quản trị viên";
-                if ("warehouse".equalsIgnoreCase(role)) {
-                    roleTitle = "Nhân viên kho";
-                } else if ("sales".equalsIgnoreCase(role)) {
-                    roleTitle = "Nhân viên bán hàng";
-                }
+                String roleTitle = switch (role) {
+                    case "warehouse" -> "Nhân viên kho";
+                    case "sales" -> "Nhân viên bán hàng";
+                    default -> "Quản trị viên";
+                };
                 session.setAttribute("adminRoleTitle", roleTitle);
 
-
-                // Chuyển sang đúng trang theo phân quyền nhân sự
-                if ("warehouse".equalsIgnoreCase(role)) {
+                if ("warehouse".equals(role)) {
                     response.sendRedirect(request.getContextPath() + "/admin/inventory");
-                } else if ("sales".equalsIgnoreCase(role)) {
+                } else if ("sales".equals(role)) {
                     response.sendRedirect(request.getContextPath() + "/admin/orders");
                 } else {
                     response.sendRedirect(request.getContextPath() + "/admin/index");
                 }
 
             } else {
-
-                // ==============================
-                // ĐĂNG NHẬP THẤT BẠI
-                // ==============================
-
-                request.setAttribute(
-                        "error",
-                        "Tên đăng nhập hoặc mật khẩu không đúng."
-                );
-
-                request.getRequestDispatcher(
-                        "/admin/admin-login.jsp"
-                ).forward(request, response);
+                RateLimitService.recordFailure(rateKey, RateLimitService.LOGIN_WINDOW_MS);
+                request.setAttribute("error", "Sai tài khoản hoặc mật khẩu.");
+                request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
             }
 
-
         } catch (Exception e) {
-
-            e.printStackTrace();
-
-            request.setAttribute(
-                    "error",
-                    "Không thể kết nối cơ sở dữ liệu."
-            );
-
-            request.getRequestDispatcher(
-                    "/admin/admin-login.jsp"
-            ).forward(request, response);
+            LOG.error("Lỗi đăng nhập quản trị", e);
+            request.setAttribute("error", "Không thể kết nối cơ sở dữ liệu.");
+            request.getRequestDispatcher("/admin/admin-login.jsp").forward(request, response);
         }
     }
 

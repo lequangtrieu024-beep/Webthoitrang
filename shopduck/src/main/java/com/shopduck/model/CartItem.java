@@ -39,14 +39,14 @@ public class CartItem implements Serializable {
     }
 
     public double getSubtotal() {
-        if (product == null) {
-            return 0.0;
-        }
-        return product.getPrice() * quantity;
+        return getSubtotalBigDecimal().doubleValue();
     }
 
     public BigDecimal getSubtotalBigDecimal() {
-        return BigDecimal.valueOf(getSubtotal());
+        if (product == null) {
+            return BigDecimal.ZERO;
+        }
+        return BigDecimal.valueOf(product.getPrice()).multiply(BigDecimal.valueOf(quantity));
     }
 
     public Product getProduct() {

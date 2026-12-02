@@ -1,13 +1,12 @@
 package com.shopduck.controller;
 
-import com.shopduck.dao.CustomerDAO;
-import com.shopduck.dao.CustomerMessageDAO;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.shopduck.dao.OrderDAO;
 import com.shopduck.dao.ReviewDAO;
-import com.shopduck.model.Customer;
-import com.shopduck.model.CustomerMessage;
 import com.shopduck.model.Order;
-import com.shopduck.service.NotificationService;
+import com.shopduck.service.OrderService;
+import com.shopduck.service.OrderService.CancelOrderResult;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -27,13 +26,16 @@ import java.util.Set;
 @WebServlet({"/customer/orders", "/my-orders"})
 public class CustomerOrderServlet extends HttpServlet {
 
+    private static final Gson GSON = new Gson();
     private OrderDAO orderDAO;
     private ReviewDAO reviewDAO;
+    private OrderService orderService;
 
     @Override
     public void init() throws ServletException {
         orderDAO = new OrderDAO();
         reviewDAO = new ReviewDAO();
+        orderService = new OrderService();
     }
 
     @Override
@@ -156,169 +158,28 @@ public class CustomerOrderServlet extends HttpServlet {
         String currentStatus = (order.getStatus() != null) ? order.getStatus().toLowerCase() : "";
 
         if ("cancel".equalsIgnoreCase(action)) {
-            // QUY TẮC: Khi đang giao hàng thì KHÔNG ĐƯỢC HỦY ĐƠN
-            if ("shipping".equals(currentStatus)) {
-                out.write("{\"success\": false, \"message\": \"Đơn hàng đang trong quá trình vận chuyển (Chờ giao hàng), không thể hủy!\"}");
-                return;
+            CancelOrderResult res = orderService.cancelCustomerOrder(customerId, order, request.getParameter("reason"));
+            if (res.isWalletRefund && res.newWalletBalance >= 0) {
+                session.setAttribute("walletBalance", res.newWalletBalance);
             }
-
-            // QUY TẮC: Cho phép hủy đơn khi đơn hàng chưa vận chuyển (pending hoặc processing)
-            if (!"pending".equals(currentStatus) && !"processing".equals(currentStatus)) {
-                out.write("{\"success\": false, \"message\": \"Chỉ có thể hủy đơn hàng khi đơn hàng chưa vận chuyển (Chờ xác nhận hoặc Chờ lấy hàng)!\"}");
-                return;
+            JsonObject json = new JsonObject();
+            json.addProperty("success", res.success);
+            json.addProperty("isQrRefund", res.isQrRefund);
+            json.addProperty("isWalletRefund", res.isWalletRefund);
+            if (res.formattedAmount != null) {
+                json.addProperty("refundAmount", res.formattedAmount);
             }
-
-            String reason = request.getParameter("reason");
-            if (reason == null || reason.isBlank()) {
-                reason = "Khách hàng đổi ý / muốn hủy đơn";
-            } else {
-                reason = reason.trim();
+            if (res.orderCode != null) {
+                json.addProperty("orderCode", res.orderCode);
             }
-
-            CustomerDAO custDao = new CustomerDAO();
-            String payment = order.getPaymentMethod() != null ? order.getPaymentMethod().toUpperCase() : "COD";
-            // Chỉ những đơn đã thực sự được xác nhận thanh toán (processing) mới phát sinh nghiệp vụ hoàn tiền
-            boolean wasActuallyPaid = "processing".equals(currentStatus);
-            // Chỉ hoàn vào ví nội bộ khi đơn hàng thực sự có bút toán trừ ví (DEBIT ORDER_PAYMENT) trong wallet_transactions
-            boolean paidViaInternalWallet = wasActuallyPaid && custDao.hasWalletPaymentForOrder(customerId, order.getCode());
-            boolean paidViaExternalGateway = wasActuallyPaid && !paidViaInternalWallet && !"COD".equalsIgnoreCase(payment);
-
-            String reasonRecord;
-            if (paidViaInternalWallet) {
-                reasonRecord = "HỦY ĐƠN (Đã TT qua Ví liên kết) - ĐÃ HOÀN VÀO SỔ CÁI VÍ: " + reason;
-            } else if (paidViaExternalGateway) {
-                reasonRecord = "HỦY ĐƠN (Đã TT qua " + payment + ") - CẦN HOÀN TIỀN: " + reason;
-            } else if ("COD".equalsIgnoreCase(payment)) {
-                reasonRecord = "Hủy đơn COD: " + reason;
-            } else {
-                reasonRecord = "Hủy đơn chưa thanh toán (" + payment + "): " + reason;
+            if (res.customerName != null) {
+                json.addProperty("customerName", res.customerName);
             }
-
-            boolean ok = orderDAO.cancelOrder(orderId, customerId, reasonRecord);
-            if (ok) {
-                Customer customer = custDao.getCustomerById(customerId);
-                String cName = (customer != null && customer.getFullName() != null)
-                        ? customer.getFullName()
-                        : (String) session.getAttribute("fullName");
-                if (cName == null || cName.isBlank()) {
-                    cName = "Quý khách";
-                }
-                String cPhone = (customer != null && customer.getPhone() != null)
-                        ? customer.getPhone()
-                        : (String) session.getAttribute("phone");
-                String cEmail = (customer != null) ? customer.getEmail() : null;
-
-                if (paidViaInternalWallet) {
-                    // HOÀN TIỀN NGUYÊN TỬ & IDEMPOTENT QUA BẢNG SỔ CÁI wallet_transactions
-                    double refundAmount = order.getTotalAmount() != null ? order.getTotalAmount().doubleValue() : 0.0;
-                    double newBalance = custDao.refundOrderToWallet(customerId, order.getCode());
-                    if (newBalance >= 0) {
-                        session.setAttribute("walletBalance", newBalance);
-                    }
-
-                    java.text.NumberFormat nf = java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"));
-                    String formattedAmount = nf.format(refundAmount) + "₫";
-
-                    // Thông báo đến Admin
-                    NotificationService.addRefundNotification(
-                            order.getCode(),
-                            order.getTotalAmount(),
-                            cName,
-                            cPhone,
-                            "Ví liên kết (Đã hoàn tự động " + formattedAmount + " vào Ví)",
-                            reason
-                    );
-
-                    // Gửi tin nhắn tự động từ Admin xác nhận đã hoàn tiền vào ví
-                    String adminAutoMessage = "Chào " + cName + " ạ! Em là Quản trị viên ShopDuck.\n"
-                            + "Hệ thống ghi nhận bạn vừa hủy đơn hàng #" + order.getCode() + " (thanh toán qua Ví liên kết).\n"
-                            + "Toàn bộ số tiền " + formattedAmount + " đã được hoàn trực tiếp vào Ví của bạn.\n"
-                            + "Bạn có thể kiểm tra lại số dư Ví trong tài khoản bất kỳ lúc nào nhé! Cảm ơn bạn rất nhiều ạ ❤️";
-
-                    try {
-                        CustomerMessage autoMsg = new CustomerMessage();
-                        autoMsg.setConversationId("conv_cust_" + customerId);
-                        autoMsg.setCustomerId(customerId);
-                        autoMsg.setCustomerName(cName);
-                        autoMsg.setCustomerEmail(cEmail);
-                        autoMsg.setCustomerPhone(cPhone);
-                        autoMsg.setSenderType("admin");
-                        autoMsg.setMessage(adminAutoMessage);
-                        autoMsg.setStatus("unread");
-                        new CustomerMessageDAO().addMessage(autoMsg);
-                    } catch (Exception ex) {
-                        ex.printStackTrace();
-                    }
-
-                    String json = "{"
-                            + "\"success\": true,"
-                            + "\"isQrRefund\": false,"
-                            + "\"isWalletRefund\": true,"
-                            + "\"refundAmount\": \"" + escapeJson(formattedAmount) + "\","
-                            + "\"orderCode\": \"" + escapeJson(order.getCode()) + "\","
-                            + "\"customerName\": \"" + escapeJson(cName) + "\","
-                            + "\"message\": \"Hủy đơn hàng thành công! Số tiền " + escapeJson(formattedAmount) + " đã được hoàn vào Ví của bạn.\""
-                            + "}";
-                    out.write(json);
-
-                } else if (paidViaExternalGateway) {
-                    // NẾU ĐƠN HÀNG ĐÃ THANH TOÁN BẰNG QR NGÂN HÀNG / VIETQR:
-                    // Bắn thông báo realtime đến Admin & Quản trị kho
-                    NotificationService.addRefundNotification(
-                            order.getCode(),
-                            order.getTotalAmount(),
-                            cName,
-                            cPhone,
-                            payment,
-                            reason
-                    );
-
-                    String paymentLabel = "mã QR ngân hàng";
-                    if ("BANK".equalsIgnoreCase(payment) || "VIETQR".equalsIgnoreCase(payment)) {
-                        paymentLabel = "mã QR VietQR";
-                    } else if ("VNPAY".equalsIgnoreCase(payment)) {
-                        paymentLabel = "cổng VNPAY QR";
-                    } else {
-                        paymentLabel = "mã QR (" + payment + ")";
-                    }
-
-                    // TỰ ĐỘNG TẠO TIN NHẮN TỪ ADMIN XIN MÃ QR / STK HOÀN TIỀN
-                    String adminAutoMessage = "Chào " + cName + " ạ! Em là Quản trị viên ShopDuck.\n"
-                            + "Hệ thống ghi nhận bạn vừa hủy đơn hàng #" + order.getCode() + " (đã thanh toán qua " + paymentLabel + ").\n"
-                            + "Để Shop có thể hoàn tiền đơn hàng này nhanh nhất, bạn vui lòng gửi lại hình ảnh mã QR hoặc Số tài khoản ngân hàng (Tên ngân hàng, Số TK, Tên chủ tài khoản) vào đây giúp Shop nhé!\n"
-                            + "Cảm ơn bạn rất nhiều ạ ❤️";
-
-                    try {
-                        CustomerMessage autoMsg = new CustomerMessage();
-                        autoMsg.setConversationId("conv_cust_" + customerId);
-                        autoMsg.setCustomerId(customerId);
-                        autoMsg.setCustomerName(cName);
-                        autoMsg.setCustomerEmail(cEmail);
-                        autoMsg.setCustomerPhone(cPhone);
-                        autoMsg.setSenderType("admin");
-                        autoMsg.setMessage(adminAutoMessage);
-                        autoMsg.setStatus("unread");
-                        new CustomerMessageDAO().addMessage(autoMsg);
-                    } catch (Exception ex) {
-                        ex.printStackTrace();
-                    }
-
-                    String json = "{"
-                            + "\"success\": true,"
-                            + "\"isQrRefund\": true,"
-                            + "\"isWalletRefund\": false,"
-                            + "\"orderCode\": \"" + escapeJson(order.getCode()) + "\","
-                            + "\"customerName\": \"" + escapeJson(cName) + "\","
-                            + "\"adminMessage\": \"" + escapeJson(adminAutoMessage) + "\","
-                            + "\"message\": \"Hủy đơn hàng thành công! Quản trị viên ShopDuck đã gửi lời nhắn yêu cầu mã QR hoàn tiền đến bạn.\""
-                            + "}";
-                    out.write(json);
-                } else {
-                    out.write("{\"success\": true, \"isQrRefund\": false, \"isWalletRefund\": false, \"message\": \"Hủy đơn hàng thành công! Số lượng sản phẩm đã được tự động hoàn lại kho.\"}");
-                }
-            } else {
-                out.write("{\"success\": false, \"message\": \"Không thể hủy đơn hàng. Vui lòng thử lại sau!\"}");
+            if (res.adminMessage != null) {
+                json.addProperty("adminMessage", res.adminMessage);
             }
+            json.addProperty("message", res.message);
+            out.write(GSON.toJson(json));
 
         } else if ("return".equalsIgnoreCase(action)) {
             // QUY TẮC: Khi hoàn thành có thể hoàn đơn hàng

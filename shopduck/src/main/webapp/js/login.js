@@ -132,7 +132,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             targetUrl = urlParams.get("redirect") || "";
                         }
 
-                        if (targetUrl && (targetUrl.startsWith("/") || targetUrl.startsWith(window.contextPath))) {
+                        if (targetUrl && isSafeInternalRedirect(targetUrl, window.contextPath)) {
                             window.location.href = targetUrl;
                         } else {
                             window.location.href =
@@ -233,6 +233,15 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
             }
         );
+    }
+
+    function isSafeInternalRedirect(url, contextPath) {
+        if (!url || typeof url !== "string") return false;
+        const trimmed = url.trim();
+        if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+            return false;
+        }
+        return !contextPath || trimmed.startsWith(contextPath) || trimmed.startsWith("/");
     }
 
 });

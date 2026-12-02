@@ -6,6 +6,9 @@ import com.shopduck.model.Customer;
 import com.shopduck.model.CustomerMessage;
 import com.shopduck.service.BotService;
 import com.shopduck.service.NotificationService;
+import com.shopduck.service.RateLimitService;
+import com.shopduck.util.UploadUtil;
+import com.shopduck.util.UploadUtil.BadUploadException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.servlet.annotation.WebServlet;
@@ -15,17 +18,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.Part;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.UUID;
 
 @WebServlet("/customer-chat")
-@MultipartConfig
+@MultipartConfig(
+        fileSizeThreshold = 1024 * 1024,
+        maxFileSize = 5 * 1024 * 1024,
+        maxRequestSize = 10 * 1024 * 1024
+)
 public class CustomerMessageServlet extends HttpServlet {
 
     private final CustomerMessageDAO messageDAO = new CustomerMessageDAO();
@@ -116,6 +119,17 @@ public class CustomerMessageServlet extends HttpServlet {
 
         String action = request.getParameter("action");
         if ("send".equalsIgnoreCase(action)) {
+            String clientIp = request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+            HttpSession chatSession = request.getSession(false);
+            String sessionKey = (chatSession != null) ? chatSession.getId() : clientIp;
+            if (!RateLimitService.tryConsume("chat:" + clientIp + ":" + sessionKey,
+                    RateLimitService.CHATBOT_MAX_REQUESTS,
+                    RateLimitService.CHATBOT_WINDOW_MS)) {
+                response.setStatus(429);
+                out.print("{\"success\":false,\"message\":\"Bạn gửi tin nhắn quá nhanh. Vui lòng đợi ít phút rồi thử lại!\"}");
+                return;
+            }
+
             Customer customer = getLoggedInCustomer(request);
 
             String conversationId;
@@ -130,9 +144,20 @@ public class CustomerMessageServlet extends HttpServlet {
             try {
                 Part filePart = request.getPart("image");
                 if (filePart != null && filePart.getSize() > 0) {
-                    uploadedImgUrl = saveUploadedFile(filePart, request);
+                    String savedName = UploadUtil.saveImage(filePart, "chat_qr_");
+                    if (savedName != null) {
+                        uploadedImgUrl = request.getContextPath() + "/uploads/images/" + savedName;
+                    }
                 }
-            } catch (Exception ignored) {}
+            } catch (BadUploadException bue) {
+                response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                out.print("{\"success\":false,\"message\":" + escapeJson(bue.getMessage()) + "}");
+                return;
+            } catch (Exception e) {
+                response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                out.print("{\"success\":false,\"message\":\"Không thể tải ảnh lên. Vui lòng thử lại!\"}");
+                return;
+            }
 
             if (uploadedImgUrl != null) {
                 if (messageText == null || messageText.isBlank()) {
@@ -246,38 +271,5 @@ public class CustomerMessageServlet extends HttpServlet {
                 .replace("\n", "\\n")
                 .replace("\r", "\\r")
                 .replace("\t", "\\t") + "\"";
-    }
-
-    private String saveUploadedFile(Part part, HttpServletRequest request) throws IOException {
-        String submittedName = part.getSubmittedFileName();
-        if (submittedName == null || submittedName.isBlank()) return null;
-
-        String ext = "";
-        int dot = submittedName.lastIndexOf('.');
-        if (dot >= 0) ext = submittedName.substring(dot).toLowerCase();
-
-        if (!ext.equals(".jpg") && !ext.equals(".jpeg") && !ext.equals(".png") && !ext.equals(".webp") && !ext.equals(".gif")) {
-            return null;
-        }
-
-        String newName = "chat_qr_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8) + ext;
-
-        // Lưu vào webapp uploads/images
-        try {
-            String webappUploadPath = request.getServletContext().getRealPath("/uploads/images");
-            if (webappUploadPath != null) {
-                File webappDir = new File(webappUploadPath);
-                if (!webappDir.exists()) webappDir.mkdirs();
-                File target = new File(webappDir, newName);
-                try (InputStream in = part.getInputStream()) {
-                    Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-            return null;
-        }
-
-        return request.getContextPath() + "/uploads/images/" + newName;
     }
 }

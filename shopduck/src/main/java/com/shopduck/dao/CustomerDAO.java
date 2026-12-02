@@ -540,10 +540,11 @@ public class CustomerDAO {
         }
 
         String username = generateUsername(email);
+        String randomSecret = java.util.UUID.randomUUID().toString();
         String sql = """
             INSERT INTO customers
             (full_name, username, email, phone, password, address, status, created_at)
-            VALUES (?, ?, ?, ?, '123456', ?, 'active', NOW())
+            VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
         """;
 
         try (
@@ -555,7 +556,8 @@ public class CustomerDAO {
             ps.setString(2, username);
             ps.setString(3, email != null ? email.trim() : "");
             ps.setString(4, phone != null ? phone.trim() : "");
-            ps.setString(5, address != null ? address.trim() : "");
+            ps.setString(5, com.shopduck.util.PasswordUtil.hashPassword(randomSecret));
+            ps.setString(6, address != null ? address.trim() : "");
 
             ps.executeUpdate();
 
@@ -796,9 +798,9 @@ public class CustomerDAO {
                 Customer customer = mapRow(rs);
                 String dbPassword = customer.getPassword();
                 if (com.shopduck.util.PasswordUtil.checkPassword(password, dbPassword)) {
-                    // Tự động nâng cấp sang PBKDF2 nếu mật khẩu cũ dạng plain text
+                    // Tự động nâng cấp sang PBKDF2 600k vòng nếu mật khẩu cũ dùng số vòng thấp hơn
                     if (com.shopduck.util.PasswordUtil.needsRehash(dbPassword)) {
-                        updatePasswordById(customer.getId(), com.shopduck.util.PasswordUtil.hashPassword(password));
+                        updatePasswordById(customer.getId(), password);
                     }
                     return customer;
                 }

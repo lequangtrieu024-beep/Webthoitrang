@@ -8,6 +8,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Liên kết ví điện tử - ShopDuck</title>
+    <script src="${pageContext.request.contextPath}/js/csrf.js"></script>
 
     <!-- Bootstrap Icons -->
     <link rel="stylesheet"

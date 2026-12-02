@@ -9,6 +9,8 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.sql.Connection;
@@ -22,6 +24,7 @@ import java.util.List;
 @WebServlet("/about")
 public class AboutServlet extends HttpServlet {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AboutServlet.class);
     private final ReviewDAO reviewDAO = new ReviewDAO();
 
     @Override
@@ -29,10 +32,10 @@ public class AboutServlet extends HttpServlet {
             throws ServletException, IOException {
 
         // === LẤY SỐ LIỆU THẬT TỪ CSDL ===
-        int realCustomerCount = countFromTable("customers", "status = 'active'");
-        int realProductCount = countFromTable("products", "status = 'active'");
-        int realOrderCount = countFromTable("orders", "1=1");
-        int realCompletedOrderCount = countFromTable("orders", "status = 'completed'");
+        int realCustomerCount = countSafe("SELECT COUNT(*) FROM customers WHERE status = 'active'");
+        int realProductCount = countSafe("SELECT COUNT(*) FROM products WHERE status = 'active'");
+        int realOrderCount = countSafe("SELECT COUNT(*) FROM orders");
+        int realCompletedOrderCount = countSafe("SELECT COUNT(*) FROM orders WHERE status = 'completed'");
         int realReviewCount = reviewDAO.getTotalReviewCount();
         double avgRating = reviewDAO.getOverallAverageRating();
         double roundedRating = Math.round(avgRating * 10.0) / 10.0;
@@ -52,18 +55,14 @@ public class AboutServlet extends HttpServlet {
         request.getRequestDispatcher("/about.jsp").forward(request, response);
     }
 
-    /**
-     * Đếm số dòng thật từ 1 bảng với điều kiện
-     */
-    private int countFromTable(String table, String condition) {
-        String sql = "SELECT COUNT(*) FROM " + table + " WHERE " + condition;
+    private int countSafe(String constantSql) {
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
+             PreparedStatement stmt = conn.prepareStatement(constantSql);
              ResultSet rs = stmt.executeQuery()) {
             if (rs.next()) return rs.getInt(1);
         } catch (Exception e) {
-            e.printStackTrace();
+            LOG.error("Lỗi đếm số liệu trang About", e);
         }
         return 0;
     }
-}
+}

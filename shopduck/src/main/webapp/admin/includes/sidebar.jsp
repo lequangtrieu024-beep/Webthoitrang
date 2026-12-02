@@ -1,8 +1,8 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%
     String currentAdminRole = (String) session.getAttribute("adminRole");
-    if (currentAdminRole == null || currentAdminRole.isBlank()) {
-        currentAdminRole = "admin";
+    if (currentAdminRole == null) {
+        currentAdminRole = "";
     }
     boolean isSuperAdmin = "admin".equalsIgnoreCase(currentAdminRole);
     boolean isWarehouse = "warehouse".equalsIgnoreCase(currentAdminRole);
@@ -131,13 +131,17 @@
             <i class="bi bi-house"></i>
             <span>Về trang ShopDuck</span>
         </a>
-        <a href="${pageContext.request.contextPath}/admin/logout" class="sidebar-logout" title="Đăng xuất khỏi hệ thống">
-            <i class="bi bi-box-arrow-right"></i>
-            <span>Đăng xuất</span>
-        </a>
+        <form action="${pageContext.request.contextPath}/admin/logout" method="post" style="margin:0;">
+            <input type="hidden" name="_csrf" value="${sessionScope.csrfToken}" />
+            <button type="submit" class="sidebar-logout" title="Đăng xuất khỏi hệ thống" style="width:100%;background:none;border:none;text-align:left;cursor:pointer;">
+                <i class="bi bi-box-arrow-right"></i>
+                <span>Đăng xuất</span>
+            </button>
+        </form>
     </div>
 </aside>
 
 <!-- REALTIME NOTIFICATIONS SCRIPT CHO TẤT CẢ TRANG QUẢN TRỊ (ADMIN & NHÂN VIÊN) -->
 <script>window.APP_CONTEXT_PATH = '${pageContext.request.contextPath}';</script>
+<script src="${pageContext.request.contextPath}/js/csrf.js"></script>
 <script src="${pageContext.request.contextPath}/js/admin-notifications.js?v=<%= System.currentTimeMillis() %>"></script>

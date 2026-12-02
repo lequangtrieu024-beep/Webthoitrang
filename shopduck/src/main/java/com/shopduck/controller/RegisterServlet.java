@@ -1,14 +1,18 @@
 
 package com.shopduck.controller;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.shopduck.dao.CustomerDAO;
 import com.shopduck.model.Customer;
+import com.shopduck.util.ValidationUtil;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -16,6 +20,7 @@ import java.io.PrintWriter;
 @WebServlet("/register")
 public class RegisterServlet extends HttpServlet {
 
+    private static final Gson GSON = new Gson();
     private CustomerDAO customerDAO;
 
 
@@ -85,33 +90,44 @@ public class RegisterServlet extends HttpServlet {
 
 
         // ==========================================
-        // KIỂM TRA PASSWORD
+        // KIỂM TRA ĐỊNH DẠNG ĐẦU VÀO
         // ==========================================
 
-        if (!password.equals(confirmPassword)) {
+        if (!ValidationUtil.isValidUsername(username)) {
+            writeJson(out, false, "username", "Tên tài khoản phải dài 3-30 ký tự, chỉ gồm chữ, số và dấu gạch dưới.");
+            return;
+        }
 
+        if (!ValidationUtil.isValidEmail(email)) {
+            writeJson(out, false, "email", "Địa chỉ email không hợp lệ!");
+            return;
+        }
+
+        if (!ValidationUtil.isValidPhone(phone)) {
+            writeJson(out, false, "phone", "Số điện thoại phải gồm đúng 10 chữ số (bắt đầu bằng 0)!");
+            return;
+        }
+
+        if (!ValidationUtil.isValidPassword(password)) {
+            writeJson(out, false, "password", "Mật khẩu phải có ít nhất 8 ký tự!");
+            return;
+        }
+
+        if (!password.equals(confirmPassword)) {
             writeJson(out, false, "confirmPassword", "Mật khẩu nhập lại không giống nhau!");
             return;
         }
 
+        String normalizedUsername = username.trim();
+        String normalizedEmail = email.trim().toLowerCase();
+        String normalizedPhone = ValidationUtil.normalizePhone(phone);
 
-        // ==========================================
-        // KIỂM TRA USERNAME
-        // ==========================================
-
-        if (customerDAO.usernameExists(username.trim())) {
-
+        if (customerDAO.usernameExists(normalizedUsername)) {
             writeJson(out, false, "username", "Tên tài khoản này đã được sử dụng!");
             return;
         }
 
-
-        // ==========================================
-        // KIỂM TRA EMAIL
-        // ==========================================
-
-        if (customerDAO.emailExists(email.trim())) {
-
+        if (customerDAO.emailExists(normalizedEmail)) {
             writeJson(out, false, "email", "Email này đã được đăng ký!");
             return;
         }
@@ -142,25 +158,26 @@ public class RegisterServlet extends HttpServlet {
         Customer customer = new Customer();
 
         customer.setFullName(fullName.trim());
-        customer.setUsername(username.trim());
-        customer.setEmail(email.trim());
-        customer.setPhone(phone.trim());
-        customer.setPassword(com.shopduck.util.PasswordUtil.hashPassword(password));
+        customer.setUsername(normalizedUsername);
+        customer.setEmail(normalizedEmail);
+        customer.setPhone(normalizedPhone);
+        // Truyền mật khẩu gốc để CustomerDAO.addCustomer băm đúng một lần
+        customer.setPassword(password);
         customer.setAddress(fullAddress.toString());
         customer.setStatus("active");
 
 
         // ==========================================
-        // INSERT DATABASE
+        // INSERT DATABASE (bắt lỗi trùng từ ràng buộc UNIQUE)
         // ==========================================
 
         boolean success = customerDAO.addCustomer(customer);
 
         if (success) {
-            // Tự động đăng nhập người dùng vào session để quay lại app
             Customer created = customerDAO.getCustomerByEmail(customer.getEmail());
             if (created != null) {
-                jakarta.servlet.http.HttpSession session = request.getSession(true);
+                HttpSession session = request.getSession(true);
+                request.changeSessionId();
                 session.setAttribute("customerId", created.getId());
                 session.setAttribute("fullName", created.getFullName());
                 session.setAttribute("username", created.getUsername());
@@ -170,7 +187,7 @@ public class RegisterServlet extends HttpServlet {
             }
             writeJson(out, true, null, null);
         } else {
-            writeJson(out, false, "form", "Đăng ký thất bại! Vui lòng thử lại.");
+            writeJson(out, false, "form", "Tên tài khoản hoặc email đã tồn tại, hoặc đăng ký thất bại!");
         }
     }
 
@@ -186,21 +203,14 @@ public class RegisterServlet extends HttpServlet {
             String field,
             String message) {
 
-        StringBuilder json = new StringBuilder();
-        json.append("{\"success\":").append(success);
-
+        JsonObject json = new JsonObject();
+        json.addProperty("success", success);
         if (field != null) {
-            json.append(",\"field\":\"").append(field).append("\"");
+            json.addProperty("field", field);
         }
-
         if (message != null) {
-            json.append(",\"message\":\"")
-                    .append(message.replace("\"", "\\\""))
-                    .append("\"");
+            json.addProperty("message", message);
         }
-
-        json.append("}");
-
-        out.print(json);
+        out.print(GSON.toJson(json));
     }
 }

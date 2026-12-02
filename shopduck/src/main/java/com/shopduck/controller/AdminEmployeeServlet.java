@@ -2,6 +2,7 @@ package com.shopduck.controller;
 
 import com.shopduck.dao.AdminDAO;
 import com.shopduck.model.Admin;
+import com.shopduck.util.ValidationUtil;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -37,15 +38,12 @@ public class AdminEmployeeServlet extends HttpServlet {
         }
 
         String action = request.getParameter("action");
-        if (action == null) {
-            action = "list";
+        if ("delete".equalsIgnoreCase(action) || "toggleStatus".equalsIgnoreCase(action)) {
+            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "Thao tác thay đổi dữ liệu phải dùng POST.");
+            return;
         }
 
-        switch (action) {
-            case "toggleStatus" -> toggleStatus(request, response);
-            case "delete" -> deleteEmployee(request, response);
-            default -> listEmployees(request, response);
-        }
+        listEmployees(request, response);
     }
 
     @Override
@@ -70,6 +68,10 @@ public class AdminEmployeeServlet extends HttpServlet {
             addEmployee(request, response);
         } else if ("update".equalsIgnoreCase(action)) {
             updateEmployee(request, response);
+        } else if ("toggleStatus".equalsIgnoreCase(action)) {
+            toggleStatus(request, response);
+        } else if ("delete".equalsIgnoreCase(action)) {
+            deleteEmployee(request, response);
         } else {
             response.sendRedirect(request.getContextPath() + "/admin/employees");
         }
@@ -143,13 +145,34 @@ public class AdminEmployeeServlet extends HttpServlet {
             return;
         }
 
+        if (!ValidationUtil.isValidUsername(username) || !ValidationUtil.isValidPassword(password)) {
+            response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_credentials_format");
+            return;
+        }
+
+        if (email != null && !email.isBlank() && !ValidationUtil.isValidEmail(email)) {
+            response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_email");
+            return;
+        }
+
+        if (phone != null && !phone.isBlank() && !ValidationUtil.isValidPhone(phone)) {
+            response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_phone");
+            return;
+        }
+
+        String normalizedRole = ValidationUtil.normalizeEmployeeRole(role);
+        if (normalizedRole == null) {
+            response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_role");
+            return;
+        }
+
         Admin emp = new Admin();
         emp.setUsername(username.trim());
-        emp.setPassword(password.trim());
+        emp.setPassword(password);
         emp.setFullName(fullName.trim());
-        emp.setEmail(email != null ? email.trim() : "");
-        emp.setPhone(phone != null ? phone.trim() : "");
-        emp.setRole(role != null && !role.isBlank() ? role : "sales");
+        emp.setEmail(email != null && !email.isBlank() ? email.trim().toLowerCase() : null);
+        emp.setPhone(phone != null && !phone.isBlank() ? ValidationUtil.normalizePhone(phone) : null);
+        emp.setRole(normalizedRole);
         emp.setStatus("active");
 
         boolean ok = adminDAO.addAdmin(emp);
@@ -178,15 +201,53 @@ public class AdminEmployeeServlet extends HttpServlet {
                 return;
             }
 
-            emp.setFullName(fullName != null ? fullName.trim() : emp.getFullName());
-            emp.setEmail(email != null ? email.trim() : emp.getEmail());
-            emp.setPhone(phone != null ? phone.trim() : emp.getPhone());
-            emp.setRole(role != null ? role : emp.getRole());
+            if (fullName != null && !fullName.isBlank()) {
+                emp.setFullName(fullName.trim());
+            }
+            if (email != null && !email.isBlank()) {
+                if (!ValidationUtil.isValidEmail(email)) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_email");
+                    return;
+                }
+                emp.setEmail(email.trim().toLowerCase());
+            }
+            if (phone != null && !phone.isBlank()) {
+                if (!ValidationUtil.isValidPhone(phone)) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_phone");
+                    return;
+                }
+                emp.setPhone(ValidationUtil.normalizePhone(phone));
+            }
+            if (role != null && !role.isBlank()) {
+                String normalizedRole = ValidationUtil.normalizeEmployeeRole(role);
+                if (normalizedRole == null) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_role");
+                    return;
+                }
+                if (emp.isAdmin() && !"admin".equals(normalizedRole) && isLastActiveAdmin(id)) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=cannot_demote_last_admin");
+                    return;
+                }
+                emp.setRole(normalizedRole);
+            }
             if (password != null && !password.isBlank()) {
-                emp.setPassword(password.trim());
+                if (!ValidationUtil.isValidPassword(password)) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_password");
+                    return;
+                }
+                emp.setPassword(password);
             }
             if (status != null && !status.isBlank()) {
-                emp.setStatus(status);
+                String cleanStatus = status.trim().toLowerCase();
+                if (!"active".equals(cleanStatus) && !"locked".equals(cleanStatus)) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_status");
+                    return;
+                }
+                if ("locked".equals(cleanStatus) && (isSelf(request, id) || isLastActiveAdmin(id))) {
+                    response.sendRedirect(request.getContextPath() + "/admin/employees?error=cannot_lock_admin");
+                    return;
+                }
+                emp.setStatus(cleanStatus);
             }
 
             boolean ok = adminDAO.updateAdmin(emp);
@@ -195,8 +256,7 @@ public class AdminEmployeeServlet extends HttpServlet {
             } else {
                 response.sendRedirect(request.getContextPath() + "/admin/employees?error=update_failed");
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (NumberFormatException e) {
             response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_id");
         }
     }
@@ -206,7 +266,16 @@ public class AdminEmployeeServlet extends HttpServlet {
         try {
             int id = Integer.parseInt(request.getParameter("id"));
             String status = request.getParameter("status");
-            adminDAO.toggleStatus(id, status);
+            String cleanStatus = status != null ? status.trim().toLowerCase() : "";
+            if (!"active".equals(cleanStatus) && !"locked".equals(cleanStatus)) {
+                response.sendRedirect(request.getContextPath() + "/admin/employees?error=invalid_status");
+                return;
+            }
+            if ("locked".equals(cleanStatus) && (isSelf(request, id) || isLastActiveAdmin(id))) {
+                response.sendRedirect(request.getContextPath() + "/admin/employees?error=cannot_lock_admin");
+                return;
+            }
+            adminDAO.toggleStatus(id, cleanStatus);
             response.sendRedirect(request.getContextPath() + "/admin/employees?msg=status_updated");
         } catch (Exception e) {
             response.sendRedirect(request.getContextPath() + "/admin/employees?error=error");
@@ -217,10 +286,28 @@ public class AdminEmployeeServlet extends HttpServlet {
             throws IOException {
         try {
             int id = Integer.parseInt(request.getParameter("id"));
+            if (isSelf(request, id) || isLastActiveAdmin(id)) {
+                response.sendRedirect(request.getContextPath() + "/admin/employees?error=cannot_delete_admin");
+                return;
+            }
             adminDAO.deleteAdmin(id);
             response.sendRedirect(request.getContextPath() + "/admin/employees?msg=deleted");
         } catch (Exception e) {
             response.sendRedirect(request.getContextPath() + "/admin/employees?error=error");
         }
+    }
+
+    private boolean isSelf(HttpServletRequest request, int targetId) {
+        HttpSession session = request.getSession(false);
+        return session != null && session.getAttribute("adminId") instanceof Integer currentId && currentId == targetId;
+    }
+
+    private boolean isLastActiveAdmin(int targetId) {
+        List<Admin> all = adminDAO.getAllAdmins();
+        long activeOtherAdmins = all.stream()
+                .filter(a -> a.getId() != targetId && a.isAdmin() && "active".equalsIgnoreCase(a.getStatus()))
+                .count();
+        Admin target = all.stream().filter(a -> a.getId() == targetId).findFirst().orElse(null);
+        return target != null && target.isAdmin() && "active".equalsIgnoreCase(target.getStatus()) && activeOtherAdmins == 0;
     }
 }

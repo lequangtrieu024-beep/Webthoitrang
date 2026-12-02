@@ -2,6 +2,7 @@
 
     <%@page import="java.util.List" %>
         <%@page import="com.shopduck.model.Customer" %>
+        <%@page import="com.shopduck.util.HtmlEscapeUtil" %>
             <% String currentAdminRole=(String) session.getAttribute("adminRole"); if (currentAdminRole==null)
                 currentAdminRole="admin" ; String currentAdminRoleTitle=(String) session.getAttribute("adminRoleTitle");
                 if (currentAdminRoleTitle==null) currentAdminRoleTitle="Quản trị viên" ; String
@@ -254,31 +255,26 @@
                                                                                                 </div>
                                                                                                 <div>
                                                                                                     <strong>
-                                                                                                        <%= customer.getFullName()
-                                                                                                            !=null ?
-                                                                                                            customer.getFullName()
-                                                                                                            : "Khách hàng"
-                                                                                                            %>
+                                                                                                        <%= HtmlEscapeUtil.escapeHtml(customer.getFullName() != null ? customer.getFullName() : "Khách hàng") %>
                                                                                                     </strong>
                                                                                                     <span>
-                                                                                                        <%= customer.getEmail()
-                                                                                                            %>
+                                                                                                        <%= HtmlEscapeUtil.escapeHtml(customer.getEmail()) %>
                                                                                                     </span>
                                                                                                 </div>
                                                                                             </div>
                                                                                         </td>
 
                                                                                         <td>
-                                                                                            <%= customer.getEmail() %>
+                                                                                            <%= HtmlEscapeUtil.escapeHtml(customer.getEmail()) %>
                                                                                         </td>
                                                                                         <td>
-                                                                                            <%= customer.getPhone() %>
+                                                                                            <%= HtmlEscapeUtil.escapeHtml(customer.getPhone()) %>
                                                                                         </td>
                                                                                         <td>
                                                                                             <button type="button"
                                                                                                 class="btn-view-customer-orders"
                                                                                                 data-id="<%= customer.getId() %>"
-                                                                                                data-name="<%= customer.getFullName() %>"
+                                                                                                data-name="<%= HtmlEscapeUtil.escapeHtml(customer.getFullName()) %>"
                                                                                                 title="Xem đơn hàng & sản phẩm đã mua"
                                                                                                 style="background:#f3f4f6; border:1px solid #e5e7eb; color:#2563eb; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:6px;">
                                                                                                 <i
@@ -294,9 +290,8 @@
 
                                                                                         <td>
                                                                                             <span
-                                                                                                class="status <%= customer.getStatus() %>">
-                                                                                                <%= customer.getStatus()
-                                                                                                    %>
+                                                                                                class="status <%= HtmlEscapeUtil.escapeHtml(customer.getStatus()) %>">
+                                                                                                <%= HtmlEscapeUtil.escapeHtml(customer.getStatus()) %>
                                                                                             </span>
                                                                                         </td>
 
@@ -306,7 +301,7 @@
                                                                                                 <button type="button"
                                                                                                     class="btn-view-customer-orders"
                                                                                                     data-id="<%= customer.getId() %>"
-                                                                                                    data-name="<%= customer.getFullName() %>"
+                                                                                                    data-name="<%= HtmlEscapeUtil.escapeHtml(customer.getFullName()) %>"
                                                                                                     title="Xem đơn hàng & sản phẩm đã mua"
                                                                                                     style="background:#f0fdf4; color:#16a34a; border:1px solid #bbf7d0;">
                                                                                                     <i
@@ -316,11 +311,11 @@
                                                                                                 <button type="button"
                                                                                                     class="btn-view"
                                                                                                     data-id="<%= customer.getId() %>"
-                                                                                                    data-name="<%= customer.getFullName() %>"
-                                                                                                    data-email="<%= customer.getEmail() %>"
-                                                                                                    data-phone="<%= customer.getPhone() %>"
-                                                                                                    data-address="<%= customer.getAddress() == null ? "" : customer.getAddress() %>"
-                                                                                                    data-status="<%= customer.getStatus() %>"
+                                                                                                    data-name="<%= HtmlEscapeUtil.escapeHtml(customer.getFullName()) %>"
+                                                                                                    data-email="<%= HtmlEscapeUtil.escapeHtml(customer.getEmail()) %>"
+                                                                                                    data-phone="<%= HtmlEscapeUtil.escapeHtml(customer.getPhone()) %>"
+                                                                                                    data-address="<%= HtmlEscapeUtil.escapeHtml(customer.getAddress()) %>"
+                                                                                                    data-status="<%= HtmlEscapeUtil.escapeHtml(customer.getStatus()) %>"
                                                                                                     title="Xem">
                                                                                                     <i
                                                                                                         class="bi bi-eye"></i>
@@ -329,23 +324,23 @@
                                                                                                 <button type="button"
                                                                                                     class="btn-edit"
                                                                                                     data-id="<%= customer.getId() %>"
-                                                                                                    data-name="<%= customer.getFullName() %>"
-                                                                                                    data-email="<%= customer.getEmail() %>"
-                                                                                                    data-phone="<%= customer.getPhone() %>"
-                                                                                                    data-address="<%= customer.getAddress() == null ? "" : customer.getAddress() %>"
-                                                                                                    data-status="<%= customer.getStatus() %>"
+                                                                                                    data-name="<%= HtmlEscapeUtil.escapeHtml(customer.getFullName()) %>"
+                                                                                                    data-email="<%= HtmlEscapeUtil.escapeHtml(customer.getEmail()) %>"
+                                                                                                    data-phone="<%= HtmlEscapeUtil.escapeHtml(customer.getPhone()) %>"
+                                                                                                    data-address="<%= HtmlEscapeUtil.escapeHtml(customer.getAddress()) %>"
+                                                                                                    data-status="<%= HtmlEscapeUtil.escapeHtml(customer.getStatus()) %>"
                                                                                                     title="Sửa">
                                                                                                     <i
                                                                                                         class="bi bi-pencil"></i>
                                                                                                 </button>
 
-                                                                                                <a href="<%= request.getContextPath() %>/admin/customers?action=delete&id=<%= customer.getId() %>"
-                                                                                                    class="btn-delete"
-                                                                                                    title="Xóa"
-                                                                                                    onclick="return confirm('Bạn có chắc muốn xóa khách hàng này?')">
-                                                                                                    <i
-                                                                                                        class="bi bi-trash"></i>
-                                                                                                </a>
+                                                                                                <form method="post" action="<%= request.getContextPath() %>/admin/customers" style="display:inline;" onsubmit="return confirm('Bạn có chắc muốn xóa khách hàng này?')">
+                                                                                                    <input type="hidden" name="action" value="delete">
+                                                                                                    <input type="hidden" name="id" value="<%= customer.getId() %>">
+                                                                                                    <button type="submit" class="btn-delete" title="Xóa" style="border:none;cursor:pointer;">
+                                                                                                        <i class="bi bi-trash"></i>
+                                                                                                    </button>
+                                                                                                </form>
 
                                                                                             </div>
                                                                                         </td>
@@ -929,12 +924,12 @@
 
                                                 html += '<tr style="border-bottom:1px dashed #f3f4f6;">' +
                                                     '  <td style="padding:8px;">' +
-                                                    '    <img src="' + imgSrc + '" alt="" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #eee;" onerror="this.onerror=null;this.src=\'${pageContext.request.contextPath}/images/no-image.png\';">' +
+                                                    '    <img src="' + shopduckEscapeHtml(imgSrc) + '" alt="" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #eee;" onerror="this.onerror=null;this.src=\'${pageContext.request.contextPath}/images/no-image.png\';">' +
                                                     '  </td>' +
                                                     '  <td style="padding:8px;">' +
-                                                    '    <strong style="color:#111;">' + (item.productName || '') + '</strong>' +
+                                                    '    <strong style="color:#111;">' + shopduckEscapeHtml(item.productName || '') + '</strong>' +
                                                     '  </td>' +
-                                                    '  <td style="padding:8px; text-align:center;">' + item.quantity + '</td>' +
+                                                    '  <td style="padding:8px; text-align:center;">' + Number(item.quantity || 0) + '</td>' +
                                                     '  <td style="padding:8px; text-align:right; color:#666;">' + priceFormatted + '₫</td>' +
                                                     '  <td style="padding:8px; text-align:right; font-weight:700; color:#111;">' + subtotalFormatted + '₫</td>' +
                                                     '</tr>';
@@ -944,8 +939,8 @@
                                         html += '      </tbody>' +
                                             '    </table>' +
                                             '    <div style="margin-top:10px; font-size:12px; color:#555; background:#fafafa; padding:8px 12px; border-radius:6px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">' +
-                                            '      <span><i class="bi bi-geo-alt"></i> Giao đến: ' + (order.shippingAddress || 'Theo tài khoản') + '</span>' +
-                                            '      <span><i class="bi bi-wallet2"></i> PT thanh toán: ' + (order.paymentMethod || 'COD') + '</span>' +
+                                            '      <span><i class="bi bi-geo-alt"></i> Giao đến: ' + shopduckEscapeHtml(order.shippingAddress || 'Theo tài khoản') + '</span>' +
+                                            '      <span><i class="bi bi-wallet2"></i> PT thanh toán: ' + shopduckEscapeHtml(order.paymentMethod || 'COD') + '</span>' +
                                             '    </div>' +
                                             '  </div>' +
                                             '</div>';

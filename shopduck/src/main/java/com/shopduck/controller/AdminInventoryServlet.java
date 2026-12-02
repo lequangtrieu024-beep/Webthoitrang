@@ -36,16 +36,14 @@ import java.util.UUID;
 @WebServlet("/admin/inventory")
 @MultipartConfig(
         fileSizeThreshold = 1024 * 1024,      // 1MB
-        maxFileSize = 25 * 1024 * 1024,       // 25MB
-        maxRequestSize = 50 * 1024 * 1024     // 50MB
+        maxFileSize = 5 * 1024 * 1024,        // 5MB
+        maxRequestSize = 15 * 1024 * 1024     // 15MB
 )
 public class AdminInventoryServlet extends HttpServlet {
 
     private final ProductDAO productDAO = new ProductDAO();
     private final CategoryDAO categoryDAO = new CategoryDAO();
     private final SupplierDAO supplierDAO = new SupplierDAO();
-
-    private static final String UPLOAD_DIR = "D:/ShopDuck/uploads/images";
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -491,45 +489,6 @@ public class AdminInventoryServlet extends HttpServlet {
     }
 
     private String saveUploadedFile(Part imagePart) throws IOException {
-        if (imagePart == null || imagePart.getSize() <= 0) {
-            return null;
-        }
-
-        String submittedFileName = extractFileName(imagePart);
-        if (submittedFileName == null || submittedFileName.isBlank()) {
-            return null;
-        }
-
-        String extension = "";
-        int dotIndex = submittedFileName.lastIndexOf('.');
-        if (dotIndex >= 0) {
-            extension = submittedFileName.substring(dotIndex).toLowerCase();
-        }
-
-        String newFileName = "prod_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6) + extension;
-
-        File uploadDir = new File(UPLOAD_DIR);
-        if (!uploadDir.exists()) {
-            uploadDir.mkdirs();
-        }
-
-        File targetFile = new File(uploadDir, newFileName);
-        try (InputStream input = imagePart.getInputStream()) {
-            Files.copy(input, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        return newFileName;
-    }
-
-    private String extractFileName(Part part) {
-        String contentDisp = part.getHeader("content-disposition");
-        if (contentDisp == null) return null;
-        for (String token : contentDisp.split(";")) {
-            if (token.trim().startsWith("filename")) {
-                String fileName = token.substring(token.indexOf('=') + 1).trim().replace("\"", "");
-                return fileName.substring(fileName.lastIndexOf('\\') + 1);
-            }
-        }
-        return null;
+        return com.shopduck.util.UploadUtil.saveImage(imagePart, "prod_");
     }
 }

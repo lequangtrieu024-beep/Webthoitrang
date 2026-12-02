@@ -12,6 +12,7 @@
           content="width=device-width, initial-scale=1.0">
 
     <title>Đăng ký - ShopDuck</title>
+    <script src="${pageContext.request.contextPath}/js/csrf.js"></script>
 
 
     <!-- Bootstrap -->

@@ -841,9 +841,9 @@
                                     const name = isAdmin ? 'ShopDuck (Admin)' : (isBot ? 'ShopDuck Bot' : (m.customerName || 'Khách hàng'));
                                     html += `
                         <div class="msg-bubble-wrap \${wrapCls}">
-                            <span class="msg-sender-name">\${name}</span>
+                            <span class="msg-sender-name">\${escapeHtml(name)}</span>
                             <div class="msg-bubble">\${renderAdminBubble(m.message)}</div>
-                            <span class="msg-time">\${m.time || m.shortTime}</span>
+                            <span class="msg-time">\${escapeHtml(m.time || m.shortTime)}</span>
                         </div>
                     `;
                                 });

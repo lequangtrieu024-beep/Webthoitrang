@@ -1,6 +1,8 @@
 package com.shopduck.controller;
 
 import com.shopduck.dao.ReviewDAO;
+import com.shopduck.util.UploadUtil;
+import com.shopduck.util.UploadUtil.BadUploadException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.servlet.annotation.WebServlet;
@@ -9,15 +11,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.Part;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.util.UUID;
 
 /**
  * API đánh giá sản phẩm — hỗ trợ tải ảnh thực tế khi nhận hàng từ khách hàng thật
@@ -25,13 +23,13 @@ import java.util.UUID;
 @WebServlet("/review")
 @MultipartConfig(
         fileSizeThreshold = 1024 * 1024,      // 1MB
-        maxFileSize = 10 * 1024 * 1024,       // 10MB
-        maxRequestSize = 25 * 1024 * 1024     // 25MB
+        maxFileSize = 5 * 1024 * 1024,        // 5MB
+        maxRequestSize = 10 * 1024 * 1024     // 10MB
 )
 public class ReviewServlet extends HttpServlet {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ReviewServlet.class);
     private final ReviewDAO reviewDAO = new ReviewDAO();
-    private static final String UPLOAD_DIR = "D:/ShopDuck/uploads/images";
 
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
@@ -88,19 +86,20 @@ public class ReviewServlet extends HttpServlet {
                 return;
             }
 
-            // 5. Xử lý ảnh tải lên (nếu có)
+            // 5. Xử lý ảnh tải lên (nếu có) — kiểm tra whitelist và magic bytes
             String savedImageFileName = null;
-            try {
-                Part filePart = request.getPart("reviewImage");
-                if (filePart == null || filePart.getSize() <= 0) {
-                    filePart = request.getPart("image");
+            Part filePart = request.getPart("reviewImage");
+            if (filePart == null || filePart.getSize() <= 0) {
+                filePart = request.getPart("image");
+            }
+            if (filePart != null && filePart.getSize() > 0) {
+                try {
+                    savedImageFileName = UploadUtil.saveImage(filePart, "rev_");
+                } catch (BadUploadException bue) {
+                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                    out.write("{\"success\": false, \"message\": \"" + escapeJson(bue.getMessage()) + "\"}");
+                    return;
                 }
-                if (filePart != null && filePart.getSize() > 0) {
-                    savedImageFileName = saveUploadedFile(filePart, request);
-                }
-            } catch (Exception e) {
-                // Không bắt buộc phải có ảnh, nếu lỗi upload thì log lại
-                System.err.println("Lỗi upload ảnh đánh giá: " + e.getMessage());
             }
 
             // 6. Lưu đánh giá thật vào Database
@@ -114,65 +113,13 @@ public class ReviewServlet extends HttpServlet {
             }
 
         } catch (NumberFormatException e) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             out.write("{\"success\": false, \"message\": \"Dữ liệu đánh giá không hợp lệ.\"}");
         } catch (Exception e) {
-            e.printStackTrace();
-            out.write("{\"success\": false, \"message\": \"Lỗi hệ thống: " + escapeJson(e.getMessage()) + "\"}");
+            LOG.error("Lỗi khi lưu đánh giá sản phẩm", e);
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            out.write("{\"success\": false, \"message\": \"Lỗi hệ thống. Vui lòng thử lại sau!\"}");
         }
-    }
-
-    private String saveUploadedFile(Part part, HttpServletRequest request) throws IOException {
-        String submittedName = extractFileName(part);
-        if (submittedName == null || submittedName.isBlank()) return null;
-
-        String ext = "";
-        int dot = submittedName.lastIndexOf('.');
-        if (dot >= 0) {
-            ext = submittedName.substring(dot).toLowerCase();
-        }
-
-        if (!ext.equals(".jpg") && !ext.equals(".jpeg") && !ext.equals(".png") && !ext.equals(".webp") && !ext.equals(".gif")) {
-            return null;
-        }
-
-        String newName = "rev_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8) + ext;
-
-        File dir = new File(UPLOAD_DIR);
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-
-        File target = new File(dir, newName);
-        try (InputStream in = part.getInputStream()) {
-            Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        // Đồng bộ vào webapp uploads/images nếu có thư mục deploy
-        try {
-            String webappUploadPath = request.getServletContext().getRealPath("/uploads/images");
-            if (webappUploadPath != null) {
-                File webappDir = new File(webappUploadPath);
-                if (!webappDir.exists()) webappDir.mkdirs();
-                Files.copy(target.toPath(), new File(webappDir, newName).toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception ignored) {}
-
-        return newName;
-    }
-
-    private String extractFileName(Part part) {
-        String header = part.getHeader("content-disposition");
-        if (header == null) return null;
-
-        for (String token : header.split(";")) {
-            token = token.trim();
-            if (token.startsWith("filename")) {
-                String name = token.substring(token.indexOf('=') + 1).trim().replace("\"", "");
-                if (name.isEmpty()) return null;
-                return Paths.get(name).getFileName().toString();
-            }
-        }
-        return null;
     }
 
     private String escapeJson(String s) {

@@ -59,7 +59,7 @@ public class CustomerServlet extends HttpServlet {
                 break;
 
             case "delete":
-                deleteCustomer(request, response);
+                response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "Thao tác xóa phải dùng POST.");
                 break;
 
             case "orders":
@@ -100,6 +100,10 @@ public class CustomerServlet extends HttpServlet {
 
             case "update":
                 updateCustomer(request, response);
+                break;
+
+            case "delete":
+                deleteCustomer(request, response);
                 break;
 
             default:
@@ -190,14 +194,30 @@ public class CustomerServlet extends HttpServlet {
     )
             throws IOException {
 
-        Customer customer = new Customer();
+        String fullName = request.getParameter("fullName");
+        String email = request.getParameter("email");
+        String phone = request.getParameter("phone");
+        String password = request.getParameter("password");
+        String address = request.getParameter("address");
+        String status = request.getParameter("status");
 
-        customer.setFullName(request.getParameter("fullName"));
-        customer.setEmail(request.getParameter("email"));
-        customer.setPhone(request.getParameter("phone"));
-        customer.setPassword(request.getParameter("password"));
-        customer.setAddress(request.getParameter("address"));
-        customer.setStatus(request.getParameter("status"));
+        if (fullName == null || fullName.isBlank()
+                || !com.shopduck.util.ValidationUtil.isValidEmail(email)
+                || (phone != null && !phone.isBlank() && !com.shopduck.util.ValidationUtil.isValidPhone(phone))
+                || !com.shopduck.util.ValidationUtil.isValidPassword(password)) {
+            response.sendRedirect(request.getContextPath() + "/admin/customers?error=invalid_input");
+            return;
+        }
+
+        Customer customer = new Customer();
+        customer.setFullName(fullName.trim());
+        customer.setEmail(email.trim().toLowerCase());
+        customer.setPhone(phone != null && !phone.isBlank() ? com.shopduck.util.ValidationUtil.normalizePhone(phone) : "");
+        customer.setPassword(password);
+        customer.setAddress(address != null ? address.trim() : "");
+        String cleanStatus = (status != null && ("active".equalsIgnoreCase(status) || "locked".equalsIgnoreCase(status)))
+                ? status.trim().toLowerCase() : "active";
+        customer.setStatus(cleanStatus);
 
         boolean ok = customerDAO.addCustomer(customer);
 

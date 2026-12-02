@@ -13,6 +13,7 @@
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
                 <title>Đăng nhập - ShopDuck</title>
+                <script src="${pageContext.request.contextPath}/js/csrf.js"></script>
 
 
                 <!-- Bootstrap -->

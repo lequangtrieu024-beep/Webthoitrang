@@ -1,6 +1,8 @@
 package com.shopduck.model;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -82,26 +84,42 @@ public class Coupon implements Serializable {
     }
 
     /**
+     * Tính toán số tiền được giảm theo giá trị đơn hàng bằng BigDecimal (tránh sai số dấu phẩy động).
+     */
+    public BigDecimal calculateDiscount(BigDecimal orderAmount) {
+        if (orderAmount == null || orderAmount.compareTo(BigDecimal.ZERO) <= 0 || !isValid()) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal minOrder = BigDecimal.valueOf(minOrderAmount);
+        if (minOrderAmount > 0 && orderAmount.compareTo(minOrder) < 0) {
+            return BigDecimal.ZERO;
+        }
+
+        BigDecimal discount;
+        if ("PERCENT".equalsIgnoreCase(discountType)) {
+            BigDecimal rate = BigDecimal.valueOf(discountValue).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+            discount = orderAmount.multiply(rate).setScale(0, RoundingMode.HALF_UP);
+            if (maxDiscountAmount > 0) {
+                BigDecimal maxCap = BigDecimal.valueOf(maxDiscountAmount).setScale(0, RoundingMode.HALF_UP);
+                if (discount.compareTo(maxCap) > 0) {
+                    discount = maxCap;
+                }
+            }
+        } else {
+            discount = BigDecimal.valueOf(discountValue).setScale(0, RoundingMode.HALF_UP);
+        }
+
+        if (discount.compareTo(BigDecimal.ZERO) < 0) {
+            return BigDecimal.ZERO;
+        }
+        return discount.min(orderAmount);
+    }
+
+    /**
      * Tính toán số tiền được giảm theo giá trị đơn hàng
      */
     public double calculateDiscount(double orderAmount) {
-        if (!isValid() || (minOrderAmount > 0 && orderAmount < minOrderAmount)) {
-            return 0.0;
-        }
-
-        double discount = 0.0;
-        if ("PERCENT".equalsIgnoreCase(discountType)) {
-            discount = orderAmount * (discountValue / 100.0);
-            if (maxDiscountAmount > 0 && discount > maxDiscountAmount) {
-                discount = maxDiscountAmount;
-            }
-        } else {
-            // FIXED AMOUNT
-            discount = discountValue;
-        }
-
-        // Không cho phép giảm vượt quá tổng tiền hàng
-        return Math.min(discount, orderAmount);
+        return calculateDiscount(BigDecimal.valueOf(orderAmount)).doubleValue();
     }
 
     /**

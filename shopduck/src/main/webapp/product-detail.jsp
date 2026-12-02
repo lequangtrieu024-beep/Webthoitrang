@@ -686,11 +686,11 @@
                                  data-has-image="${not empty review.imageUrl ? 'true' : 'false'}">
                                 <div class="review-card-header">
                                     <div class="review-avatar">
-                                        ${fn:substring(review.customerName, 0, 1)}
+                                        <c:out value="${fn:substring(review.customerName, 0, 1)}" />
                                     </div>
                                     <div class="review-meta">
                                         <div class="review-author">
-                                            <strong>${review.customerName}</strong>
+                                            <strong><c:out value="${review.customerName}" /></strong>
                                             <span class="review-verified-badge">
                                                 <i class="bi bi-patch-check-fill"></i> Đã mua hàng
                                             </span>
@@ -705,7 +705,7 @@
                                         </div>
                                     </div>
                                 </div>
-                                <p class="review-text">${review.comment}</p>
+                                <p class="review-text"><c:out value="${review.comment}" /></p>
                                 <c:if test="${not empty review.imageUrl}">
                                     <div class="review-media-wrap"
                                          onclick="openReviewLightbox('${pageContext.request.contextPath}/uploads/images/${review.imageUrl}', '${pageContext.request.contextPath}/images/${review.imageUrl}')"
@@ -737,7 +737,7 @@
                                                 <fmt:formatDate value="${review.replyAt}" pattern="dd/MM/yyyy"/>
                                             </span>
                                         </div>
-                                        <p style="margin: 0; font-size: 13px; color: #1e293b; line-height: 1.5;">${review.adminReply}</p>
+                                        <p style="margin: 0; font-size: 13px; color: #1e293b; line-height: 1.5;"><c:out value="${review.adminReply}" /></p>
                                     </div>
                                 </c:if>
                             </div>

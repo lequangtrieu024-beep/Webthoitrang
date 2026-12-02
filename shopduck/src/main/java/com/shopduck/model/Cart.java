@@ -132,69 +132,78 @@ public class Cart implements Serializable {
     }
 
     public double getTotalAmount() {
-        double total = 0.0;
+        return getTotalAmountBigDecimal().doubleValue();
+    }
+
+    public BigDecimal getTotalAmountBigDecimal() {
+        BigDecimal total = BigDecimal.ZERO;
         for (CartItem item : items.values()) {
-            total += item.getSubtotal();
+            total = total.add(item.getSubtotalBigDecimal());
         }
         return total;
     }
 
-    public BigDecimal getTotalAmountBigDecimal() {
-        return BigDecimal.valueOf(getTotalAmount());
-    }
-
     public double getShippingFee() {
-        if (items.isEmpty()) {
-            return 0.0;
-        }
-        // Miễn phí vận chuyển cho đơn hàng từ 500.000đ trở lên
-        return getTotalAmount() >= 500000.0 ? 0.0 : 30000.0;
+        return getShippingFeeBigDecimal().doubleValue();
     }
 
     public BigDecimal getShippingFeeBigDecimal() {
-        return BigDecimal.valueOf(getShippingFee());
+        if (items.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        // Miễn phí vận chuyển cho đơn hàng từ 500.000đ trở lên
+        return getTotalAmountBigDecimal().compareTo(new BigDecimal("500000")) >= 0
+                ? BigDecimal.ZERO
+                : new BigDecimal("30000");
     }
 
     public double getDiscountAmount() {
-        return getDiscountAmount(this.couponCode);
+        return getDiscountAmountBigDecimal().doubleValue();
     }
 
     public double getDiscountAmount(String coupon) {
+        return getDiscountAmountBigDecimal(coupon).doubleValue();
+    }
+
+    public BigDecimal getDiscountAmountBigDecimal() {
+        return getDiscountAmountBigDecimal(this.couponCode);
+    }
+
+    public BigDecimal getDiscountAmountBigDecimal(String coupon) {
         if (coupon == null || coupon.trim().isEmpty()) {
-            return 0.0;
+            return BigDecimal.ZERO;
         }
         try {
             com.shopduck.dao.CouponDAO dao = new com.shopduck.dao.CouponDAO();
             com.shopduck.model.Coupon c = dao.getByCode(coupon.trim());
             if (c != null && c.isValid()) {
-                return c.calculateDiscount(getTotalAmount());
+                return c.calculateDiscount(getTotalAmountBigDecimal());
             }
-        } catch (Exception e) {
-            if ("SHOPDUCK10".equalsIgnoreCase(coupon.trim())) {
-                return getTotalAmount() * 0.10;
-            }
+        } catch (Exception ignored) {
         }
-        return 0.0;
-    }
-
-    public BigDecimal getDiscountAmountBigDecimal() {
-        return BigDecimal.valueOf(getDiscountAmount());
+        return BigDecimal.ZERO;
     }
 
     public double getGrandTotal() {
-        return getGrandTotal(this.couponCode);
+        return getGrandTotalBigDecimal().doubleValue();
     }
 
     public double getGrandTotal(String coupon) {
-        if (items.isEmpty()) {
-            return 0.0;
-        }
-        double total = getTotalAmount() + getShippingFee() - getDiscountAmount(coupon);
-        return Math.max(total, 0.0);
+        return getGrandTotalBigDecimal(coupon).doubleValue();
     }
 
     public BigDecimal getGrandTotalBigDecimal() {
-        return BigDecimal.valueOf(getGrandTotal());
+        return getGrandTotalBigDecimal(this.couponCode);
+    }
+
+    public BigDecimal getGrandTotalBigDecimal(String coupon) {
+        if (items.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal total = getTotalAmountBigDecimal()
+                .add(getShippingFeeBigDecimal())
+                .subtract(getDiscountAmountBigDecimal(coupon));
+        return total.compareTo(BigDecimal.ZERO) > 0 ? total : BigDecimal.ZERO;
     }
 
     public boolean isEmpty() {

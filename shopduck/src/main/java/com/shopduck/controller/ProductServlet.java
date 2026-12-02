@@ -9,6 +9,9 @@ import com.shopduck.model.Supplier;
 import com.shopduck.model.ProductImage;
 import com.shopduck.model.ProductColorQuantity;
 
+import com.shopduck.util.UploadUtil;
+import com.shopduck.util.UploadUtil.BadUploadException;
+
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.servlet.annotation.WebServlet;
@@ -16,33 +19,27 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @WebServlet({"/admin/products","/admin/products/*"})
-// Cho phép nhận dữ liệu dạng multipart/form-data (hỗ trợ tải nhiều ảnh lớn)
+// Cho phép nhận dữ liệu dạng multipart/form-data (giới hạn 5MB mỗi ảnh)
 @MultipartConfig(fileSizeThreshold = 1024 * 1024, // 1MB
-        maxFileSize = 50 * 1024 * 1024, // 50MB mỗi ảnh
-        maxRequestSize = 250 * 1024 * 1024 // 250MB cho toàn bộ request
+        maxFileSize = 5 * 1024 * 1024, // 5MB mỗi ảnh
+        maxRequestSize = 25 * 1024 * 1024 // 25MB cho toàn bộ request
 )
 public class ProductServlet extends HttpServlet {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ProductServlet.class);
     private final ProductDAO productDAO = new ProductDAO();
     private final CategoryDAO categoryDAO = new CategoryDAO();
     private final SupplierDAO supplierDAO = new SupplierDAO();
-
-    // Thư mục THẬT trên ổ đĩa để lưu ảnh sản phẩm
-    private static final String UPLOAD_DIR = "D:/ShopDuck/uploads/images";
 
     // =====================================
     // HIỂN THỊ DANH SÁCH SẢN PHẨM
@@ -278,9 +275,15 @@ public class ProductServlet extends HttpServlet {
             } else {
                 response.getWriter().println("Action không hợp lệ: " + action);
             }
+        } catch (BadUploadException bue) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.getWriter().println("<h3 style='color:red;'>Lỗi tải ảnh: " + bue.getMessage() + "</h3>");
+            response.getWriter().println(
+                    "<p><a href='" + request.getContextPath() + "/admin/products'>Quay lại trang sản phẩm</a></p>");
         } catch (Exception e) {
-            e.printStackTrace();
-            response.getWriter().println("<h3 style='color:red;'>Có lỗi: " + e.getMessage() + "</h3>");
+            LOG.error("Lỗi xử lý sản phẩm", e);
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            response.getWriter().println("<h3 style='color:red;'>Đã xảy ra lỗi hệ thống khi xử lý sản phẩm.</h3>");
             response.getWriter().println(
                     "<p><a href='" + request.getContextPath() + "/admin/products'>Quay lại trang sản phẩm</a></p>");
         }
@@ -638,81 +641,9 @@ public class ProductServlet extends HttpServlet {
     }
 
     // =====================================
-    // LƯU FILE ẢNH
+    // LƯU FILE ẢNH (WHITELIST + MAGIC BYTES + 1 THƯ MỤC DUY NHẤT)
     // =====================================
     private String saveUploadedFilePart(Part imagePart) throws IOException {
-        if (imagePart == null || imagePart.getSize() <= 0) {
-            return null;
-        }
-
-        String submittedFileName = extractFileName(imagePart);
-        if (submittedFileName == null || submittedFileName.isBlank()) {
-            return null;
-        }
-
-        String extension = "";
-        int dotIndex = submittedFileName.lastIndexOf('.');
-        if (dotIndex >= 0) {
-            extension = submittedFileName.substring(dotIndex).toLowerCase();
-        }
-
-        String newFileName = System.currentTimeMillis()
-                + "_" + UUID.randomUUID().toString().substring(0, 8)
-                + extension;
-
-        File uploadDir = new File(UPLOAD_DIR);
-        if (!uploadDir.exists()) {
-            uploadDir.mkdirs();
-        }
-
-        File targetFile = new File(uploadDir, newFileName);
-        try (InputStream input = imagePart.getInputStream()) {
-            Files.copy(input, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        // Đồng bộ ảnh sang các thư mục khác để luôn hiển thị ngay lập tức
-        String[] syncDirs = {
-                getServletContext().getRealPath("/images"),
-                "C:/apache-tomcat-10.1.57-windows-x64/apache-tomcat-10.1.57/webapps/ShopDuck/images",
-                "d:/ShopDuck/shopduck/src/main/webapp/images",
-                "d:/Downloads/ShopDuck/uploads/images"
-        };
-        for (String dirPath : syncDirs) {
-            if (dirPath != null && !dirPath.isBlank()) {
-                try {
-                    File d = new File(dirPath);
-                    if (!d.exists()) {
-                        d.mkdirs();
-                    }
-                    File dest = new File(d, newFileName);
-                    if (!dest.equals(targetFile)) {
-                        Files.copy(targetFile.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }
-
-        return newFileName;
-    }
-
-    private String extractFileName(Part part) {
-        String header = part.getHeader("content-disposition");
-        if (header == null) {
-            return null;
-        }
-        for (String token : header.split(";")) {
-            token = token.trim();
-            if (token.startsWith("filename")) {
-                String name = token.substring(token.indexOf('=') + 1)
-                        .trim()
-                        .replace("\"", "");
-                if (name.isEmpty()) {
-                    return null;
-                }
-                return Paths.get(name).getFileName().toString();
-            }
-        }
-        return null;
+        return UploadUtil.saveImage(imagePart, "");
     }
 }

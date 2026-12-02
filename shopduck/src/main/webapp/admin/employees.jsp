@@ -1,6 +1,7 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ page import="java.util.List" %>
 <%@ page import="com.shopduck.model.Admin" %>
+<%@ page import="com.shopduck.util.HtmlEscapeUtil" %>
 <%@ page import="java.text.SimpleDateFormat" %>
 <%
     request.setCharacterEncoding("UTF-8");
@@ -199,19 +200,19 @@
                                 <tr>
                                     <td>
                                         <div class="emp-user-cell">
-                                            <div class="emp-avatar"><%= initial %></div>
+                                            <div class="emp-avatar"><%= HtmlEscapeUtil.escapeHtml(initial) %></div>
                                             <div>
-                                                <div class="emp-name"><%= name %></div>
+                                                <div class="emp-name"><%= HtmlEscapeUtil.escapeHtml(name) %></div>
                                                 <div class="emp-sub">ID: #<%= emp.getId() %></div>
                                             </div>
                                         </div>
                                     </td>
                                     <td>
-                                        <code><%= emp.getUsername() %></code>
+                                        <code><%= HtmlEscapeUtil.escapeHtml(emp.getUsername()) %></code>
                                     </td>
                                     <td>
-                                        <div style="color: #ffffff;"><i class="bi bi-envelope" style="color: var(--yellow); margin-right: 4px;"></i> <%= emp.getEmail() != null ? emp.getEmail() : "-" %></div>
-                                        <div class="emp-sub"><i class="bi bi-telephone" style="margin-right: 4px;"></i> <%= emp.getPhone() != null && !emp.getPhone().isEmpty() ? emp.getPhone() : "Chưa cập nhật" %></div>
+                                        <div style="color: #ffffff;"><i class="bi bi-envelope" style="color: var(--yellow); margin-right: 4px;"></i> <%= emp.getEmail() != null ? HtmlEscapeUtil.escapeHtml(emp.getEmail()) : "-" %></div>
+                                        <div class="emp-sub"><i class="bi bi-telephone" style="margin-right: 4px;"></i> <%= emp.getPhone() != null && !emp.getPhone().isEmpty() ? HtmlEscapeUtil.escapeHtml(emp.getPhone()) : "Chưa cập nhật" %></div>
                                     </td>
                                     <td>
                                         <% if (emp.isAdmin()) { %>
@@ -237,24 +238,32 @@
                                     </td>
                                     <td style="text-align: right;">
                                         <div class="table-action-group">
-                                            <button class="btn btn-sm" title="Chỉnh sửa thông tin" onclick="openEditModal(<%= emp.getId() %>, '<%= emp.getUsername() %>', '<%= emp.getFullName() %>', '<%= emp.getEmail() != null ? emp.getEmail() : "" %>', '<%= emp.getPhone() != null ? emp.getPhone() : "" %>', '<%= emp.getRole() %>', '<%= emp.getStatus() %>')">
+                                            <button class="btn btn-sm" title="Chỉnh sửa thông tin" onclick="openEditModal(<%= emp.getId() %>, '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getUsername()) %>', '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getFullName()) %>', '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getEmail()) %>', '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getPhone()) %>', '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getRole()) %>', '<%= HtmlEscapeUtil.escapeJsInAttr(emp.getStatus()) %>')">
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
                                             
                                             <% if (emp.getId() != 1) { %>
                                                 <% if ("active".equalsIgnoreCase(emp.getStatus())) { %>
-                                                    <a href="${pageContext.request.contextPath}/admin/employees?action=toggleStatus&id=<%= emp.getId() %>&status=locked" class="btn btn-sm" title="Khóa tài khoản" onclick="return confirm('Bạn có chắc muốn khóa tài khoản này?');">
-                                                        <i class="bi bi-lock-fill"></i>
-                                                    </a>
+                                                    <form method="post" action="${pageContext.request.contextPath}/admin/employees" style="display:inline;" onsubmit="return confirm('Bạn có chắc muốn khóa tài khoản này?');">
+                                                        <input type="hidden" name="action" value="toggleStatus">
+                                                        <input type="hidden" name="id" value="<%= emp.getId() %>">
+                                                        <input type="hidden" name="status" value="locked">
+                                                        <button type="submit" class="btn btn-sm" title="Khóa tài khoản"><i class="bi bi-lock-fill"></i></button>
+                                                    </form>
                                                 <% } else { %>
-                                                    <a href="${pageContext.request.contextPath}/admin/employees?action=toggleStatus&id=<%= emp.getId() %>&status=active" class="btn btn-sm" title="Kích hoạt lại tài khoản" onclick="return confirm('Mở khóa tài khoản này?');">
-                                                        <i class="bi bi-unlock-fill"></i>
-                                                    </a>
+                                                    <form method="post" action="${pageContext.request.contextPath}/admin/employees" style="display:inline;" onsubmit="return confirm('Mở khóa tài khoản này?');">
+                                                        <input type="hidden" name="action" value="toggleStatus">
+                                                        <input type="hidden" name="id" value="<%= emp.getId() %>">
+                                                        <input type="hidden" name="status" value="active">
+                                                        <button type="submit" class="btn btn-sm" title="Kích hoạt lại tài khoản"><i class="bi bi-unlock-fill"></i></button>
+                                                    </form>
                                                 <% } %>
-                                                
-                                                <a href="${pageContext.request.contextPath}/admin/employees?action=delete&id=<%= emp.getId() %>" class="btn btn-sm" title="Xóa nhân viên" onclick="return confirm('Xóa tài khoản nhân viên này vĩnh viễn?');">
-                                                    <i class="bi bi-trash"></i>
-                                                </a>
+
+                                                <form method="post" action="${pageContext.request.contextPath}/admin/employees" style="display:inline;" onsubmit="return confirm('Xóa tài khoản nhân viên này vĩnh viễn?');">
+                                                    <input type="hidden" name="action" value="delete">
+                                                    <input type="hidden" name="id" value="<%= emp.getId() %>">
+                                                    <button type="submit" class="btn btn-sm" title="Xóa nhân viên"><i class="bi bi-trash"></i></button>
+                                                </form>
                                             <% } else { %>
                                                 <span style="font-size: 12px; color: var(--text-muted); font-style: italic; padding: 0 8px;">Tài khoản gốc</span>
                                             <% } %>

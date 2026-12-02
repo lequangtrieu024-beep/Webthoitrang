@@ -28,7 +28,16 @@ public class OrderDetailServlet extends HttpServlet {
             HttpServletResponse response
     ) throws ServletException, IOException {
 
-        int orderId = Integer.parseInt(request.getParameter("orderId"));
+        String rawOrderId = request.getParameter("orderId");
+        int orderId;
+        try {
+            orderId = Integer.parseInt(rawOrderId != null ? rawOrderId.trim() : "");
+        } catch (NumberFormatException e) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.setContentType("application/json; charset=UTF-8");
+            response.getWriter().write("{\"success\":false,\"message\":\"Mã đơn hàng không hợp lệ\"}");
+            return;
+        }
 
         List<OrderDetail> details = orderDetailDAO.getByOrderId(orderId);
 
