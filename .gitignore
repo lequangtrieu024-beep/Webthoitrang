@@ -1,5 +1,7 @@
 **/target/
 *.war
 .env
+uploads/
+shopduck/uploads/
 shopduck/src/main/resources/*.properties
 !shopduck/src/main/resources/*.properties.example
