@@ -1,6 +1,6 @@
 # Webthoitrang - Hệ Thống Website Thời Trang ShopDuck Luxury
 
-Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao cấp ShopDuck Luxury, phát triển trên nền tảng **Java Servlet/JSP (Jakarta EE 10)** kết hợp cơ sở dữ liệu **MySQL/MariaDB**.
+Dự án Website thương mại điện tử chuyên kinh doanh thời trang cao cấp ShopDuck Luxury, phát triển trên nền tảng **Java Servlet/JSP (Jakarta EE 10)** kết hợp cơ sở dữ liệu **MySQL**.
 
 ---
 
